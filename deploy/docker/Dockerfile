@@ -1,7 +1,7 @@
 # All three base images are pinned tag@digest: a tag is mutable, so without the
 # digest a rebuild of an identical commit can silently pull different bits.
 # Renovate keeps both halves current (docker:pinDigests in renovate.json).
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
+FROM node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS frontend
 WORKDIR /app/frontend
 # .npmrc comes along explicitly (package*.json doesn't glob it) so the image
 # build honours ignore-scripts=true exactly like CI and local installs do —
