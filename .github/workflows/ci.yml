@@ -58,6 +58,13 @@ jobs:
       - name: go mod tidy check
         run: cd backend && go mod tidy -diff
 
+      # Reachability-aware: only fails on a vulnerable function the code can
+      # actually call, so it is far less noisy than a plain advisory match.
+      # Pinned to a version rather than @latest so the gate itself cannot
+      # change underneath a PR.
+      - name: govulncheck
+        run: cd backend && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
       - name: Unit tests
         run: cd backend && go test ./...
 
@@ -96,14 +103,68 @@ jobs:
       - name: Unit tests
         run: cd frontend && npm test -- --run
 
+      # `npm run build` can succeed while silently producing a broken PWA (a
+      # build-dependency bump once cut the service-worker precache from 72
+      # entries to 6). The guard checks the app shell is still precached.
+      - name: Build
+        run: cd frontend && npm run build
+
+      - name: Precache guard
+        run: cd frontend && npm run check:precache
+
   docker-build:
     name: Docker build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_DB: homefinance_smoke
+          POSTGRES_USER: homefinance
+          POSTGRES_PASSWORD: homefinance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build image
         run: docker build -f deploy/docker/Dockerfile -t home-finance:ci .
+
+      # The image building does not prove it runs. Start the real container
+      # (distroless, non-root, the same entrypoint prod uses) against a fresh
+      # database, let it migrate, and check it serves the app shell. Catches a
+      # dependency bump that compiles but crashes at boot, a broken embedded
+      # frontend, or a service worker that is no longer served.
+      - name: Smoke test container
+        run: |
+          set -euo pipefail
+          docker run -d --name hf-smoke --network host \
+            -e DATABASE_URL='postgres://homefinance:homefinance@localhost:5432/homefinance_smoke?sslmode=disable' \
+            -e ENV=development -e DEV_FAKE_AUTH=true -e AUTO_MIGRATE=true -e SESSION_SECURE=false \
+            -e PORT=8080 home-finance:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/readyz >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "${ready:-0}" != 1 ]; then
+            echo "Container never became ready:" >&2
+            docker logs hf-smoke >&2
+            exit 1
+          fi
+          curl -fsS http://localhost:8080/healthz >/dev/null
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root"'
+          curl -fsS -o /dev/null http://localhost:8080/sw.js
+          curl -fsS -o /dev/null http://localhost:8080/manifest.webmanifest
+          echo "Container smoke test passed."
+
+      - name: Container logs
+        if: failure()
+        run: docker logs hf-smoke || true
 
       # Report-only pass: surfaces HIGH findings in the log without blocking.
       - name: Scan image for vulnerabilities (report)
