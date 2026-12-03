@@ -23,7 +23,7 @@ export function ErrorCard({
 }) {
   return (
     <Center mih="60vh" p="md">
-      <Card shadow="md" p="xl" maw={480} w="100%" withBorder>
+      <Card shadow="md" p="xl" maw={480} w="100%" withBorder data-testid="error-card">
         <Stack gap="md">
           <Group gap="xs" wrap="nowrap">
             <IconAlertTriangle size={22} color="var(--mantine-color-red-6)" />

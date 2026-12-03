@@ -55,6 +55,8 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    // e2e/ is Playwright's; vitest must not try to run it.
+    exclude: ['**/node_modules/**', 'dist/**', 'e2e/**'],
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
   },
