@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.26.1](https://github.com/wouterdamman/home-finance/compare/v1.26.0...v1.26.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/jackc/pgx/v5 to v5.13.0 ([#254](https://github.com/wouterdamman/home-finance/issues/254)) ([9d83f88](https://github.com/wouterdamman/home-finance/commit/9d83f88060542765bb846945a035ecb6a373bba2))
+* **deps:** update module github.com/pressly/goose/v3 to v3.30.2 ([#255](https://github.com/wouterdamman/home-finance/issues/255)) ([7a211f5](https://github.com/wouterdamman/home-finance/commit/7a211f5758fc265de3c4c68ca9a6623f95b8a722))
+* **deps:** update module golang.org/x/oauth2 to v0.38.0 ([#256](https://github.com/wouterdamman/home-finance/issues/256)) ([6a9c7d5](https://github.com/wouterdamman/home-finance/commit/6a9c7d5c231995f877dd1754d75e9475e7b7adf6))
+
+
+### CI/CD
+
+* add govulncheck, precache guard and container smoke test ([#261](https://github.com/wouterdamman/home-finance/issues/261)) ([054d15b](https://github.com/wouterdamman/home-finance/commit/054d15bd42e0b724420c7d9f05e5a8ec8bd2d688))
+* add Playwright browser smoke test ([#262](https://github.com/wouterdamman/home-finance/issues/262)) ([995141a](https://github.com/wouterdamman/home-finance/commit/995141a39ebf4136b991aa8c843c2d0cfc4ffe08))
+* **release:** create the release PR with a GitHub App token ([#264](https://github.com/wouterdamman/home-finance/issues/264)) ([4815de6](https://github.com/wouterdamman/home-finance/commit/4815de6ec01e84335446f3999aec8e6619f7aa16))
+
 ## [1.26.0](https://github.com/wouterdamman/home-finance/compare/v1.25.0...v1.26.0) (2026-11-08)
 
 
