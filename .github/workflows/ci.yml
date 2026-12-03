@@ -245,6 +245,19 @@ jobs:
         if: failure()
         run: docker logs hf-smoke || true
 
+      # The release build is multi-arch and only runs after a merge, so a
+      # Dockerfile change that breaks (or slows) the arm64 image would otherwise
+      # surface as a release without an image. Build both architectures here too.
+      # Deliberately WITHOUT QEMU: the Dockerfile cross-compiles on the build
+      # platform, so nothing needs emulation, and a `RUN` added to the final
+      # stage would fail here with an exec format error instead of silently
+      # bringing back a 15 minute emulated build.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build multi-arch image (no push)
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile .
+
       # Report-only pass: surfaces HIGH findings in the log without blocking.
       - name: Scan image for vulnerabilities (report)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

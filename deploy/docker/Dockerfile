@@ -1,7 +1,16 @@
 # All three base images are pinned tag@digest: a tag is mutable, so without the
 # digest a rebuild of an identical commit can silently pull different bits.
 # Renovate keeps both halves current (docker:pinDigests in renovate.json).
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
+#
+# The two build stages are pinned to $BUILDPLATFORM (the machine doing the
+# build) instead of running once per target architecture. The frontend output
+# is plain JS/CSS and identical on every architecture, and Go cross-compiles
+# natively, so nothing here needs to run under QEMU emulation. That is what
+# makes the multi-arch release build fast: building the arm64 image used to run
+# `npm ci`, the vite build and the Go compile through an emulated arm64 CPU.
+# Keep it that way: a `RUN` in the final stage executes on the TARGET
+# architecture and would bring the emulation (and the slow build) back.
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
 WORKDIR /app/frontend
 # .npmrc comes along explicitly (package*.json doesn't glob it) so the image
 # build honours ignore-scripts=true exactly like CI and local installs do —
@@ -11,14 +20,17 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS backend
+# Set by buildx for the architecture the image is being built FOR.
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /app
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/server ./cmd/server && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/importer ./cmd/importer && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/migrate-avatars ./cmd/migrate-avatars
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/server ./cmd/server && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/importer ./cmd/importer && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o /out/migrate-avatars ./cmd/migrate-avatars
 
 # static-debian13, not -debian12: the Debian release is part of the repository
 # *name*, not the tag, so Renovate structurally cannot bump it — debian12 would
