@@ -6,13 +6,66 @@
     "helpers:pinGitHubActionDigests"
   ],
   "postUpdateOptions": ["gomodTidy"],
-  "schedule": ["before 6am on monday"],
+  "schedule": ["before 6am every weekday"],
+  "automergeSchedule": ["* * * * 1-5"],
+  "platformAutomerge": true,
   "packageRules": [
     {
-      "description": "Auto-merge patch/minor bumps once CI is green — keeps routine dependency churn off Wouter's plate. Majors stay manual PRs since they can carry breaking changes.",
-      "matchUpdateTypes": ["patch", "minor"],
+      "description": "Commit type follows what ships. Go modules, npm runtime dependencies and the Dockerfile base images end up in the release image, so they are `fix(deps)` and make release-please open (or extend) a release PR. Everything else (dev tooling, CI, docker-compose) never changes the image and stays `chore(deps)`, so it neither triggers nor appears in a release. Rules are not scoped to an update type on purpose: a major Go bump is just as releasable.",
+      "matchManagers": ["gomod", "dockerfile"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "One PR per group instead of one per module. Separate Go PRs each rewrite go.sum, so merging one conflicted every other open one and Renovate had to rebase the lot (this cost a whole afternoon). Only non-major updates are grouped; majors stay separate (see below).",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "go dependencies"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "frontend dependencies"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "frontend dev dependencies"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "base images"
+    },
+    {
+      "description": "GitHub Actions and the images CI starts as services (the CI Postgres) never ship.",
+      "matchManagers": ["github-actions", "docker-compose"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "ci and dev tooling"
+    },
+    {
+      "description": "Auto-merge everything that is not a major once CI is green, via GitHub's native auto-merge (platformAutomerge), which waits for the required checks in the `main` ruleset. Majors can carry breaking changes and always need a human.",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "automerge": true,
       "automergeType": "pr"
+    },
+    {
+      "description": "Majors are created only on Friday morning and never auto-merged, so there is Friday evening or Saturday to review them before Sunday's release. Anything merged by then ships; the rest simply waits for next week.",
+      "matchUpdateTypes": ["major"],
+      "schedule": ["before 6am on friday"],
+      "automerge": false,
+      "labels": ["major"]
+    },
+    {
+      "description": "Recent releases are the ones most likely to be pulled again (a hijacked package is usually withdrawn within a day or two), so non-security npm and Go updates wait three days. Scoped to these managers because Docker digests and GitHub Actions pins carry no release timestamp, and an update without one would be held back forever.",
+      "matchManagers": ["npm", "gomod"],
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "The gomod manager ignores indirect dependencies by default, so transitive modules never get security bumps (this is why golang.org/x/crypto sat three advisories behind).",
@@ -33,5 +86,14 @@
       "matchPackageNames": ["ghcr.io/wouterdamman/home-finance"],
       "pinDigests": false
     }
-  ]
+  ],
+  "vulnerabilityAlerts": {
+    "description": "Security fixes skip the weekday schedule and the three-day wait, get their own branch (not folded into a group) and merge at any time once CI is green; a major still needs a human, because the general automerge rule above excludes it. Always `fix`, so a CVE patch is releasable.",
+    "labels": ["security"],
+    "schedule": ["at any time"],
+    "automergeSchedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "groupName": null,
+    "semanticCommitType": "fix"
+  }
 }
