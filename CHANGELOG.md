@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.0](https://github.com/wouterdamman/home-finance/compare/v1.26.1...v1.27.0) (2026-12-03)
+
+
+### Performance
+
+* **docker:** cross-compile instead of building under QEMU ([#265](https://github.com/wouterdamman/home-finance/issues/265)) ([b9e9cad](https://github.com/wouterdamman/home-finance/commit/b9e9cad5c4a5db449089dc261a8d0b26072558c8))
+
+
+### CI/CD
+
+* **release:** bump a minor every week, reserve patches for hotfixes ([#267](https://github.com/wouterdamman/home-finance/issues/267)) ([5f31cf6](https://github.com/wouterdamman/home-finance/commit/5f31cf6aa502aee45b520d08f094ea0dca01d844))
+
 ## [1.26.1](https://github.com/wouterdamman/home-finance/compare/v1.26.0...v1.26.1) (2026-12-03)
 
 
