@@ -54,5 +54,11 @@ lint:
 	cd frontend && npm run typecheck
 
 # ── E2E ──────────────────────────────────────────────────────────
+# Drives a RUNNING instance of the real app with the demo dataset loaded
+# (default http://localhost:8080, override with E2E_BASE_URL). CI builds the
+# frontend, seeds a fresh database and starts the server itself; locally:
+#   make db-up migrate seed-demo, `npm run build` in frontend/, then start the
+#   backend with ENV=development DEV_FAKE_AUTH=true SESSION_SECURE=false
+#   STATIC_DIR=frontend/dist, and finally `make e2e`.
 e2e:
 	cd frontend && npx playwright test
