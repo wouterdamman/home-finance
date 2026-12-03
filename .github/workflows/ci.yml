@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
 
 # Every job here runs third-party code (npm install trees, Go modules, a Docker
 # build) on the runner and writes nothing back to the repo. Without this block
