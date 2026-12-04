@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/wouterdamman/home-finance/internal/domain"
+	"github.com/wouterdamman/home-finance/internal/ledger"
 )
 
 const pgUniqueViolation = "23505"
@@ -519,12 +520,8 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	carryYear, carryMonth := nextPeriodOf(periodYear, periodMonth)
 
-	var incomeTotal, expenseTotal int64
-	if err := tx.QueryRow(ctx, `SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=$1`, id).Scan(&incomeTotal); err != nil {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-	if err := tx.QueryRow(ctx, `SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=$1`, id).Scan(&expenseTotal); err != nil {
+	incomeTotal, expenseTotal, err := ledger.PeriodTotals(ctx, tx, id)
+	if err != nil {
 		dbError(w, "handleClosePeriod", err)
 		return
 	}

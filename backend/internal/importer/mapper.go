@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wouterdamman/home-finance/internal/domain"
+	"github.com/wouterdamman/home-finance/internal/ledger"
 )
 
 // dbtx is satisfied by both *pgxpool.Pool and pgx.Tx, so masterdata/close
@@ -595,6 +596,8 @@ func storeSplits(ctx context.Context, dbTx dbtx, periodID int64, monthNum int, p
 }
 
 // closePeriod mirrors handleClosePeriod: same guards, same allocation formula.
+// Totals come from ledger.PeriodTotals, shared with handleClosePeriod — keep
+// the two on that helper rather than re-deriving the income/expense SQL here.
 // Returns whether the period is closed once it's done — a period that was
 // already closed is left exactly as it is.
 func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int) (bool, error) {
@@ -664,11 +667,8 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 			Message: fmt.Sprintf("cannot close: pot splits must total 100%% (%v)", err)}
 	}
 
-	var incTotal, expTotal int64
-	if err := dbTx.QueryRow(ctx, `SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=$1`, periodID).Scan(&incTotal); err != nil {
-		return false, err
-	}
-	if err := dbTx.QueryRow(ctx, `SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=$1`, periodID).Scan(&expTotal); err != nil {
+	incTotal, expTotal, err := ledger.PeriodTotals(ctx, dbTx, periodID)
+	if err != nil {
 		return false, err
 	}
 	surplus := incTotal - expTotal
