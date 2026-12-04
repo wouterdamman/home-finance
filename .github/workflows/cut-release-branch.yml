@@ -1,0 +1,50 @@
+name: Cut release branch
+
+# Creates release/X.Y.x for a weekly release (the branch a security hotfix is
+# built from) and removes the previous one. See .github/scripts/cut-release-branch.sh.
+#
+# Called by release.yml after a release was built, and runnable by hand (e.g.
+# for a release that predates this workflow, or to retry a failed run).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v1.27.0'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v1.27.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  cut:
+    name: Cut release branch
+    runs-on: ubuntu-latest
+    steps:
+      # The release branch is pushed by the GitHub App, not GITHUB_TOKEN: pushes
+      # made with GITHUB_TOKEN trigger no workflows, so CI would never run on a
+      # branch (or a pull request to it) created that way. Contents write only.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags: the branch is cut from the tag's commit.
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Cut release branch
+        env:
+          TAG: ${{ inputs.tag }}
+        run: bash .github/scripts/cut-release-branch.sh "$TAG"

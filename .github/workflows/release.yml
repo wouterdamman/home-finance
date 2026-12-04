@@ -250,3 +250,21 @@ jobs:
             echo "Deleting $id $name $tags"
             gh api --method DELETE "${api}/${id}"
           done < delete.txt
+
+  # After a weekly release is built, cut release/X.Y.x for it (the branch a
+  # security hotfix is built from) and retire the previous one. A separate job
+  # on purpose: if it ever fails, the release itself is already published and
+  # nothing about the image is affected.
+  release-branch:
+    name: Cut release branch
+    needs: [release-please, build-push]
+    permissions:
+      contents: read
+    if: |
+      github.ref == 'refs/heads/main' &&
+      needs.build-push.result == 'success' &&
+      needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/cut-release-branch.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
