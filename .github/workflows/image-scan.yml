@@ -1,0 +1,54 @@
+name: Image scan
+
+# Daily scan of the image that is live, for vulnerabilities published after it
+# was built. See .github/scripts/image-scan-report.sh. Opens (or updates) one
+# issue assigned to the owner while there are fixable HIGH/CRITICAL findings and
+# closes it when they are gone.
+#
+# `workflow_dispatch` runs it by hand; `dry_run` (the default for a manual run)
+# only prints what it would do.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only print what would happen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  IMAGE: ghcr.io/wouterdamman/home-finance:latest
+
+jobs:
+  scan:
+    name: Scan the live image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Report only (exit-code 0): the verdict is the issue, not a red run.
+      # ignore-unfixed: an unfixable finding is not actionable.
+      - name: Scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: json
+          output: trivy.json
+          exit-code: '0'
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: trivy.json
+          IMAGE_REF: ${{ env.IMAGE }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          OWNER: ${{ github.repository_owner }}
+        run: bash .github/scripts/image-scan-report.sh
