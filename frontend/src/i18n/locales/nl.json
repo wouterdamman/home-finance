@@ -199,7 +199,25 @@
     "noTrackedCategories": "Geen budgetregel in deze maand houdt losse transacties bij. Zet bijhouden aan bij een categorie in het maandoverzicht.",
     "noItemizedSources": "Geen inkomstenbron in deze maand is uitgesplitst. Markeer een bron als uitgesplitst in Instellingen.",
     "deleteTransactionConfirm": "\"{{description}}\" verwijderen? Dit kan niet ongedaan worden gemaakt.",
-    "splitAmountNeedsSurplus": "Bedragen kun je alleen invoeren bij een positief overschot — pas anders het percentage aan."
+    "splitAmountNeedsSurplus": "Bedragen kun je alleen invoeren bij een positief overschot — pas anders het percentage aan.",
+    "expectedBlockCloseTitle": "Maand heeft nog verwachte transacties",
+    "expectedBlockClose": "Markeer deze als betaald/ontvangen of verwijder ze voordat je de maand afsluit.",
+    "expectedKindExpense": "Uitgave",
+    "expectedKindIncome": "Inkomen",
+    "goToTransactions": "Naar transacties",
+    "goToIncome": "Naar inkomsten"
+  },
+  "tx": {
+    "status": {
+      "expected": "Verwacht",
+      "paid": "Betaald",
+      "received": "Ontvangen"
+    },
+    "markPaid": "Markeer betaald",
+    "markReceived": "Markeer ontvangen",
+    "markExpected": "Terug naar verwacht",
+    "paidDate": "Betaaldatum",
+    "receivedDate": "Ontvangstdatum"
   },
   "pots": {
     "title": "Spaarpotjes",

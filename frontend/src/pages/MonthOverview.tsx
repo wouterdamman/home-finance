@@ -70,6 +70,18 @@ function SortControl({ mode, onChange }: { mode: SortMode; onChange: (mode: Sort
   )
 }
 
+interface ExpectedBlockItem {
+  kind: 'expense' | 'income'
+  id: number
+  name: string
+  description: string
+  amountCents: number
+}
+
+interface ExpectedBlockError {
+  body?: { error?: { code?: string; details?: { items?: ExpectedBlockItem[] } } }
+}
+
 export default function MonthOverview() {
   const { year, month } = useParams<{ year: string; month: string }>()
   const { t, i18n } = useTranslation()
@@ -155,12 +167,52 @@ export default function MonthOverview() {
     }, { onSuccess: () => { setNewCategoryId(null); setNewBudgetAmount('') } })
   }
 
+  const handleCloseError = (err: unknown) => {
+    const body = (err as ExpectedBlockError).body
+    if (body?.error?.code !== 'expected_transactions') return
+    notifications.hide('mutation-error')
+    const items = body.error.details?.items ?? []
+    const hasExpense = items.some(item => item.kind === 'expense')
+    const hasIncome = items.some(item => item.kind === 'income')
+    modals.open({
+      title: t('month.expectedBlockCloseTitle'),
+      children: (
+        <Stack gap="sm">
+          <Text size="sm">{t('month.expectedBlockClose')}</Text>
+          <Stack gap={4}>
+            {items.map(item => (
+              <Group key={`${item.kind}-${item.id}`} justify="space-between" wrap="nowrap" gap="xs">
+                <Text size="sm" truncate>
+                  <Text span size="xs" c="dimmed" mr="xs">{t(item.kind === 'income' ? 'month.expectedKindIncome' : 'month.expectedKindExpense')}</Text>
+                  {item.name}{item.description ? ` — ${item.description}` : ''}
+                </Text>
+                <MoneyText cents={item.amountCents} size="sm" />
+              </Group>
+            ))}
+          </Stack>
+          <Group justify="flex-end">
+            {hasExpense && (
+              <Button variant="light" onClick={() => { modals.closeAll(); navigate(`/months/${y}/${m}/transactions`) }}>
+                {t('month.goToTransactions')}
+              </Button>
+            )}
+            {hasIncome && (
+              <Button variant="light" onClick={() => { modals.closeAll(); navigate(`/months/${y}/${m}/income`) }}>
+                {t('month.goToIncome')}
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      ),
+    })
+  }
+
   const handleClose = () => modals.openConfirmModal({
     title: `${monthName} ${y} ${t('month.closeAction').toLowerCase()}`,
     children: <Text size="sm">{t('month.closingConfirm')}</Text>,
     labels: { confirm: t('month.closeAction'), cancel: t('common.cancel') },
     confirmProps: { color: 'green' },
-    onConfirm: () => closePeriod.mutate(undefined),
+    onConfirm: () => closePeriod.mutate(undefined, { onError: handleCloseError }),
   })
 
   const handleReopen = () => modals.openConfirmModal({

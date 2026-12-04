@@ -2,23 +2,24 @@ import { useState, useRef, useMemo } from 'react'
 import { useParams, useSearchParams, Link } from 'react-router-dom'
 import {
   Title, Text, Group, Tabs, Skeleton, Alert, Table,
-  NumberInput, ActionIcon, Stack, Button, Autocomplete,
+  NumberInput, ActionIcon, Stack, Button, Autocomplete, TextInput, SegmentedControl, Tooltip, Modal, Box,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import { DateInput } from '@mantine/dates'
-import { IconTrash, IconPencil, IconCheck, IconX } from '@tabler/icons-react'
+import { IconTrash, IconPencil, IconCheck, IconX, IconCircleCheck, IconArrowBackUp } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import EmptyState from '../components/EmptyState'
 import dayjs from 'dayjs'
 import { useYearSummary, useMonthOverview } from '../api/hooks/usePeriods'
-import { useIncomeTransactions, useCreateIncomeTransaction, useUpdateIncomeTransaction, useDeleteIncomeTransaction } from '../api/hooks/useIncomeTransactions'
+import { useIncomeTransactions, useCreateIncomeTransaction, useUpdateIncomeTransaction, useDeleteIncomeTransaction, useMarkIncomeTransactionReceived, useMarkIncomeTransactionExpected } from '../api/hooks/useIncomeTransactions'
 import { useIncomeSourceDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
 import { useIncomeSources } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import { parseToCents } from '../lib/money'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
+import TxStatusBadge, { isExpected } from '../components/TxStatusBadge'
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
@@ -107,16 +108,28 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
   const createTx = useCreateIncomeTransaction(periodId)
   const updateTx = useUpdateIncomeTransaction(periodId)
   const deleteTx = useDeleteIncomeTransaction(periodId)
+  const markReceivedTx = useMarkIncomeTransactionReceived(periodId)
+  const markExpectedTx = useMarkIncomeTransactionExpected(periodId)
 
   const [desc, setDesc] = useState('')
   const [amount, setAmount] = useState<number | string>('')
   const [txDate, setTxDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
+  const [newStatus, setNewStatus] = useState<'expected' | 'received'>('received')
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
   const [editingTxId, setEditingTxId] = useState<number | null>(null)
   const [editAmount, setEditAmount] = useState<number | string>('')
+  const [editDesc, setEditDesc] = useState('')
+  const [editDate, setEditDate] = useState<string | null>(null)
+  const [settleTxId, setSettleTxId] = useState<number | null>(null)
+  const [settleAmount, setSettleAmount] = useState<number | string>('')
+  const [settleDate, setSettleDate] = useState<string | null>(null)
 
   const descriptionData = useMemo(() => (descPresets ?? []).map((p) => p.description), [descPresets])
+  const statusOptions: { value: 'received' | 'expected'; label: string }[] = [
+    { value: 'received', label: t('tx.status.received') },
+    { value: 'expected', label: t('tx.status.expected') },
+  ]
 
   const total = (txs ?? []).reduce((sum, tx) => sum + tx.amountCents, 0)
   const sortedTxs = [...(txs ?? [])].sort((a, b) => (b.txDate ?? '').localeCompare(a.txDate ?? ''))
@@ -124,22 +137,38 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
   const handleAdd = () => {
     const cents = parseCents(amount)
     if (!cents) return
-    createTx.mutate({ sourceId, amountCents: cents, description: desc, txDate: txDate ?? undefined }, {
-      onSuccess: () => { setDesc(''); setAmount('') }
+    createTx.mutate({ sourceId, amountCents: cents, description: desc, txDate: txDate ?? undefined, status: newStatus }, {
+      onSuccess: () => { setDesc(''); setAmount(''); setNewStatus('received') }
     })
   }
 
-  const startEditTx = (tx: { id: number; amountCents: number }) => {
+  const startEditTx = (tx: { id: number; amountCents: number; description: string; txDate?: string }) => {
     setEditingTxId(tx.id)
     setEditAmount(tx.amountCents / 100)
+    setEditDesc(tx.description)
+    setEditDate(tx.txDate ?? null)
   }
 
   const saveEditTx = () => {
     const tx = (txs ?? []).find(t => t.id === editingTxId)
     if (!tx) return
     updateTx.mutate(
-      { id: tx.id, amountCents: parseCents(editAmount), description: tx.description, txDate: tx.txDate ?? undefined },
+      { id: tx.id, amountCents: parseCents(editAmount), description: editDesc, txDate: editDate ?? undefined },
       { onSuccess: () => setEditingTxId(null) }
+    )
+  }
+
+  const startSettleTx = (tx: { id: number; amountCents: number }) => {
+    setSettleTxId(tx.id)
+    setSettleAmount(tx.amountCents / 100)
+    setSettleDate(dayjs().format('YYYY-MM-DD'))
+  }
+
+  const saveSettleTx = () => {
+    if (settleTxId === null) return
+    markReceivedTx.mutate(
+      { id: settleTxId, txDate: settleDate ?? dayjs().format('YYYY-MM-DD'), amountCents: parseCents(settleAmount) },
+      { onSuccess: () => setSettleTxId(null) }
     )
   }
 
@@ -153,11 +182,41 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
 
   if (isLoading) return <Skeleton h={200} />
 
+  const settleForm = (
+    <>
+      <DateInput
+        label={t('tx.receivedDate')}
+        value={settleDate}
+        onChange={setSettleDate}
+        valueFormat="DD-MM-YYYY"
+      />
+      <NumberInput
+        label={t('common.amount')}
+        value={settleAmount}
+        onChange={setSettleAmount}
+        decimalSeparator=","
+        decimalScale={2}
+        prefix="€ "
+        hideControls
+      />
+      <Button loading={markReceivedTx.isPending} disabled={!parseCents(settleAmount)} onClick={saveSettleTx}>
+        {t('tx.markReceived')}
+      </Button>
+    </>
+  )
+
   if (isMobile) {
     return (
       <Stack gap="sm">
         {!isClosed && (
           <Stack gap="xs">
+            <SegmentedControl
+              size="xs"
+              fullWidth
+              value={newStatus}
+              onChange={v => setNewStatus(v === 'expected' ? 'expected' : 'received')}
+              data={statusOptions}
+            />
             <Group gap="xs" wrap="nowrap">
               <Button variant="light" size="sm" onClick={() => setDateSheetOpen(true)}>
                 {dayjs(txDate).format('DD-MM')}
@@ -193,21 +252,52 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
           <EmptyState message={t('month.noTransactions')} />
         ) : (
           <MobileList>
-            {sortedTxs.map(tx => (
-              <MobileListRow
-                key={tx.id}
-                title={tx.description || '—'}
-                subtitle={tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : undefined}
-                trailing={<MoneyText cents={tx.amountCents} fw={600} />}
-                chevron={!isClosed}
-                onClick={!isClosed ? () => startEditTx(tx) : undefined}
-                swipeAction={!isClosed ? {
-                  label: <IconTrash size={18} />,
-                  destructive: true,
-                  onTrigger: () => deleteTx.mutate(tx.id),
-                } : undefined}
-              />
-            ))}
+            {sortedTxs.map(tx => {
+              const expected = isExpected(tx.status)
+              return (
+                <MobileListRow
+                  key={tx.id}
+                  title={tx.description || '—'}
+                  subtitle={tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : undefined}
+                  trailing={
+                    <Group gap={4} wrap="nowrap" justify="flex-end">
+                      <Stack gap={2} align="flex-end">
+                        <MoneyText cents={tx.amountCents} fw={600} />
+                        <TxStatusBadge status={tx.status} />
+                      </Stack>
+                      {!isClosed && (expected ? (
+                        <ActionIcon
+                          size="lg"
+                          variant="subtle"
+                          color="green"
+                          aria-label={t('tx.markReceived')}
+                          onClick={e => { e.stopPropagation(); startSettleTx(tx) }}
+                        >
+                          <IconCircleCheck size={20} />
+                        </ActionIcon>
+                      ) : (
+                        <ActionIcon
+                          size="lg"
+                          variant="subtle"
+                          aria-label={t('tx.markExpected')}
+                         
+                          onClick={() => markExpectedTx.mutate(tx.id)}
+                        >
+                          <IconArrowBackUp size={20} />
+                        </ActionIcon>
+                      ))}
+                    </Group>
+                  }
+                  chevron={!isClosed && expected}
+                  onClick={!isClosed && expected ? () => startEditTx(tx) : undefined}
+                  swipeAction={!isClosed ? {
+                    label: <IconTrash size={18} />,
+                    destructive: true,
+                    onTrigger: () => confirmDeleteTx(tx),
+                  } : undefined}
+                />
+              )
+            })}
           </MobileList>
         )}
 
@@ -225,6 +315,17 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
         </BottomSheet>
 
         <BottomSheet opened={editingTxId !== null} onClose={() => setEditingTxId(null)} title={t('common.edit')}>
+          <DateInput
+            label={t('common.date')}
+            value={editDate}
+            onChange={setEditDate}
+            valueFormat="DD-MM-YYYY"
+          />
+          <TextInput
+            label={t('common.description')}
+            value={editDesc}
+            onChange={e => setEditDesc(e.currentTarget.value)}
+          />
           <NumberInput
             label={t('common.amount')}
             value={editAmount}
@@ -235,6 +336,10 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
             hideControls
           />
           <Button loading={updateTx.isPending} onClick={saveEditTx}>{t('common.save')}</Button>
+        </BottomSheet>
+
+        <BottomSheet opened={settleTxId !== null} onClose={() => setSettleTxId(null)} title={t('tx.markReceived')}>
+          {settleForm}
         </BottomSheet>
       </Stack>
     )
@@ -272,6 +377,12 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
             w={140}
             onKeyDown={e => { if (e.key === 'Enter') handleAdd() }}
           />
+          <SegmentedControl
+            size="xs"
+            value={newStatus}
+            onChange={v => setNewStatus(v === 'expected' ? 'expected' : 'received')}
+            data={statusOptions}
+          />
           <Button aria-label={t('common.add')} onClick={handleAdd} loading={createTx.isPending}>+</Button>
         </Group>
       )}
@@ -294,47 +405,88 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
               </Table.Td>
             </Table.Tr>
           )}
-          {sortedTxs.map(tx => (
-            <Table.Tr key={tx.id}>
-              <Table.Td>
-                <Text size="sm" c={tx.txDate ? undefined : 'dimmed'}>
-                  {tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : '—'}
-                </Text>
-              </Table.Td>
-              <Table.Td>{tx.description}</Table.Td>
-              <Table.Td ta="right">
-                {editingTxId === tx.id ? (
-                  <Group justify="flex-end" wrap="nowrap" gap={4}>
-                    <NumberInput
-                      size="xs"
-                      value={editAmount}
-                      onChange={setEditAmount}
-                      decimalSeparator=","
-                      decimalScale={2}
-                      prefix="€ "
-                      hideControls
-                      w={110}
-                      autoFocus
-                    />
-                    <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('common.save')} loading={updateTx.isPending} onClick={saveEditTx}><IconCheck size={14} /></ActionIcon>
-                    <ActionIcon size="sm" variant="subtle" aria-label={t('common.cancel')} onClick={() => setEditingTxId(null)}><IconX size={14} /></ActionIcon>
-                  </Group>
-                ) : (
-                  <MoneyText cents={tx.amountCents} />
-                )}
-              </Table.Td>
-              {!isClosed && (
+          {sortedTxs.map(tx => {
+            const expected = isExpected(tx.status)
+            const isEditing = editingTxId === tx.id
+            return (
+              <Table.Tr key={tx.id}>
                 <Table.Td>
-                  {editingTxId !== tx.id && (
-                    <Group gap={4} wrap="nowrap">
-                      <ActionIcon size="sm" variant="subtle" aria-label={t('common.edit')} onClick={() => startEditTx(tx)}><IconPencil size={14} /></ActionIcon>
-                      <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => confirmDeleteTx(tx)}><IconTrash size={14} /></ActionIcon>
+                  {isEditing ? (
+                    <DateInput
+                      size="xs"
+                      value={editDate}
+                      onChange={setEditDate}
+                      valueFormat="DD-MM-YYYY"
+                      w={130}
+                    />
+                  ) : (
+                    <Text size="sm" c={tx.txDate ? undefined : 'dimmed'}>
+                      {tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : '—'}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {isEditing ? (
+                    <TextInput
+                      size="xs"
+                      value={editDesc}
+                      onChange={e => setEditDesc(e.currentTarget.value)}
+                    />
+                  ) : (
+                    <Group gap="xs">
+                      {tx.description}
+                      <TxStatusBadge status={tx.status} />
                     </Group>
                   )}
                 </Table.Td>
-              )}
-            </Table.Tr>
-          ))}
+                <Table.Td ta="right">
+                  {isEditing ? (
+                    <Group justify="flex-end" wrap="nowrap" gap={4}>
+                      <NumberInput
+                        size="xs"
+                        value={editAmount}
+                        onChange={setEditAmount}
+                        decimalSeparator=","
+                        decimalScale={2}
+                        prefix="€ "
+                        hideControls
+                        w={110}
+                        autoFocus
+                      />
+                      <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('common.save')} loading={updateTx.isPending} onClick={saveEditTx}><IconCheck size={14} /></ActionIcon>
+                      <ActionIcon size="sm" variant="subtle" aria-label={t('common.cancel')} onClick={() => setEditingTxId(null)}><IconX size={14} /></ActionIcon>
+                    </Group>
+                  ) : (
+                    <MoneyText cents={tx.amountCents} />
+                  )}
+                </Table.Td>
+                {!isClosed && (
+                  <Table.Td>
+                    {!isEditing && (
+                      <Group gap={4} wrap="nowrap">
+                        {expected ? (
+                          <>
+                            <ActionIcon size="sm" variant="subtle" aria-label={t('common.edit')} onClick={() => startEditTx(tx)}><IconPencil size={14} /></ActionIcon>
+                            <Tooltip label={t('tx.markReceived')}>
+                              <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('tx.markReceived')} onClick={() => startSettleTx(tx)}><IconCircleCheck size={14} /></ActionIcon>
+                            </Tooltip>
+                          </>
+                        ) : (
+                          <>
+                          <Box w={22} aria-hidden />
+                          <Tooltip label={t('tx.markExpected')}>
+                            <ActionIcon size="sm" variant="subtle" aria-label={t('tx.markExpected')} onClick={() => markExpectedTx.mutate(tx.id)}><IconArrowBackUp size={14} /></ActionIcon>
+                          </Tooltip>
+                          </>
+                        )}
+                        <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => confirmDeleteTx(tx)}><IconTrash size={14} /></ActionIcon>
+                      </Group>
+                    )}
+                  </Table.Td>
+                )}
+              </Table.Tr>
+            )
+          })}
         </Table.Tbody>
         <Table.Tfoot>
           <Table.Tr fw={700}>
@@ -345,6 +497,10 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
         </Table.Tfoot>
       </Table>
       </Table.ScrollContainer>
+
+      <Modal opened={settleTxId !== null} onClose={() => setSettleTxId(null)} title={t('tx.markReceived')}>
+        <Stack gap="sm">{settleForm}</Stack>
+      </Modal>
     </Stack>
   )
 }

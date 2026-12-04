@@ -57,6 +57,7 @@ export interface Transaction {
   amountCents: number
   description: string
   txDate?: string
+  status: 'expected' | 'paid'
 }
 
 export interface IncomeTransaction {
@@ -66,6 +67,7 @@ export interface IncomeTransaction {
   amountCents: number
   description: string
   txDate?: string
+  status: 'expected' | 'received'
 }
 
 export interface PotSplit {

@@ -199,7 +199,25 @@
     "noTrackedCategories": "No budget line in this month tracks individual transactions yet. Turn tracking on for a category in the month overview.",
     "noItemizedSources": "No income source in this month is itemised yet. Mark a source as itemised in Settings.",
     "deleteTransactionConfirm": "Delete \"{{description}}\"? This cannot be undone.",
-    "splitAmountNeedsSurplus": "Amounts can only be entered when the surplus is positive — adjust the percentage instead."
+    "splitAmountNeedsSurplus": "Amounts can only be entered when the surplus is positive — adjust the percentage instead.",
+    "expectedBlockCloseTitle": "Month still has expected transactions",
+    "expectedBlockClose": "Mark these as paid/received or delete them before closing the month.",
+    "expectedKindExpense": "Expense",
+    "expectedKindIncome": "Income",
+    "goToTransactions": "Go to transactions",
+    "goToIncome": "Go to income"
+  },
+  "tx": {
+    "status": {
+      "expected": "Expected",
+      "paid": "Paid",
+      "received": "Received"
+    },
+    "markPaid": "Mark paid",
+    "markReceived": "Mark received",
+    "markExpected": "Back to expected",
+    "paidDate": "Payment date",
+    "receivedDate": "Received date"
   },
   "pots": {
     "title": "Savings Pots",
