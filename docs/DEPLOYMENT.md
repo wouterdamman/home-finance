@@ -36,7 +36,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Version bumps and changelog entries are otherwise handled by [Release Please](https://github.com/googleapis/release-please) off conventional commit messages — merging its release PR is what actually cuts the tag.
+Version bumps and changelog entries are otherwise handled by [Release Please](https://github.com/googleapis/release-please) off conventional commit messages — merging its release PR is what actually cuts the tag. Weekly releases are minor versions; a security fix can ship on its own as a patch release from the `release/X.Y.x` branch (see the "Release process" section of `AGENTS.md`).
 
 ## Kubernetes deploy
 

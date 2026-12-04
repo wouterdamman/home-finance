@@ -47,4 +47,4 @@ This is a self-hosted personal finance application. Key security considerations:
 
 ## Dependency Updates
 
-Renovate opens dependency-update PRs for Go modules and npm packages. Security-relevant ones are merged promptly.
+Renovate opens dependency-update PRs for Go modules and npm packages. Routine updates are grouped and merged automatically on weekdays once CI passes, and wait three days after publication first. Security fixes skip that schedule and wait, and are merged as soon as CI passes; a security fix can be released on its own as a patch version. Major updates are never merged automatically. The published image is also scanned daily for fixable high and critical vulnerabilities, including those in its base image.
