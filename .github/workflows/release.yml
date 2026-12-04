@@ -2,7 +2,10 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    # release/** is the hotfix branch of the live release (see
+    # cut-release-branch.yml). Merging a hotfix release PR there builds and
+    # publishes the patch image (1.27.1) exactly like a weekly release on main.
+    branches: [main, 'release/**']
   workflow_dispatch:
     inputs:
       version:
@@ -57,6 +60,9 @@ jobs:
         id: release
         with:
           token: ${{ steps.app-token.outputs.token }}
+          # main for weekly releases, release/X.Y.x for hotfixes: each branch
+          # reads its own release-please config and manifest.
+          target-branch: ${{ github.ref_name }}
 
   build-push:
     name: Build & push image
@@ -88,6 +94,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # `latest` must follow the newest release, not the newest build: a hotfix
+      # (1.27.1) that finishes after the next weekly release (1.28.0) must not
+      # move it back. This build is the latest iff its version is the highest
+      # vX.Y.Z tag. (A hotfix of the live release is the highest, so it moves
+      # `latest`; a retry for an old version does not.)
+      - name: Decide whether this build is the latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version || needs.release-please.outputs.version }}
+        run: |
+          highest="$(gh api "repos/${GITHUB_REPOSITORY}/tags" --paginate -q '.[].name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          if [ "v${VERSION#v}" = "$highest" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${VERSION} highest=${highest}"
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -95,7 +121,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=raw,value=${{ github.event.inputs.version || needs.release-please.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ steps.latest.outputs.is_latest }}
 
       - name: Build and push
         id: build
@@ -250,3 +276,21 @@ jobs:
             echo "Deleting $id $name $tags"
             gh api --method DELETE "${api}/${id}"
           done < delete.txt
+
+  # After a weekly release is built, cut release/X.Y.x for it (the branch a
+  # security hotfix is built from) and retire the previous one. A separate job
+  # on purpose: if it ever fails, the release itself is already published and
+  # nothing about the image is affected.
+  release-branch:
+    name: Cut release branch
+    needs: [release-please, build-push]
+    permissions:
+      contents: read
+    if: |
+      github.ref == 'refs/heads/main' &&
+      needs.build-push.result == 'success' &&
+      needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/cut-release-branch.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
