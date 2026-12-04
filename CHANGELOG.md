@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.1](https://github.com/wouterdamman/home-finance/compare/v1.27.0...v1.27.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* exercise the hotfix pipeline (test commit, never to be released) ([#276](https://github.com/wouterdamman/home-finance/issues/276)) ([7cd2439](https://github.com/wouterdamman/home-finance/commit/7cd2439af3dbf730b0d88c31870eaf77c5569f95))
+
 ## [1.27.0](https://github.com/wouterdamman/home-finance/compare/v1.26.1...v1.27.0) (2026-12-03)
 
 
