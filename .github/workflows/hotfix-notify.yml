@@ -1,0 +1,50 @@
+name: Hotfix notification
+
+# When release-please opens a release PR on a release/* branch (a security
+# hotfix, see cut-release-branch.yml), open an issue assigned to the owner so
+# GitHub notifies them, and close it again when that PR is merged or closed.
+#
+# Can be run by hand with a PR number; `dry_run` (the default for a manual run)
+# only prints what it would do.
+
+on:
+  pull_request:
+    types: [opened, reopened, closed]
+    branches: ['release/**']
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number to announce'
+        required: true
+        type: string
+      dry_run:
+        description: 'Only print what would happen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  notify:
+    name: Notify owner
+    runs-on: ubuntu-latest
+    # Only release-please's own branch, and only from this repository: the PR
+    # title and body reach the script, so a fork's PR must never get here.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open or close the notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          OWNER: ${{ github.repository_owner }}
+        run: bash .github/scripts/hotfix-notify.sh
