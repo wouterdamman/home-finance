@@ -147,7 +147,9 @@ export default function YearDashboard() {
             <MobileListRow
               key={m.month}
               title={months[m.month - 1]}
-              subtitle={m.status ? t(`common.${m.status}`) : t('year.createMonth')}
+              subtitle={m.status
+                ? [t(`common.${m.status}`), m.withdrawalsCents ? `${t('year.withdrawals')}: ${formatCents(m.withdrawalsCents, locale)}` : null].filter(Boolean).join(' · ')
+                : t('year.createMonth')}
               trailing={m.periodId ? <MoneyText cents={m.surplusCents} colored fw={600} /> : undefined}
               to={m.periodId ? `/months/${y}/${m.month}` : undefined}
               onClick={!m.periodId && !isLocked ? () => createPeriod.mutate({ year: y, month: m.month }) : undefined}
@@ -274,6 +276,7 @@ export default function YearDashboard() {
             <Table.Th>{t('common.total')}</Table.Th>
             <Table.Th ta="right">{t('year.income')}</Table.Th>
             <Table.Th ta="right">{t('year.expenses')}</Table.Th>
+            <Table.Th ta="right">{t('year.withdrawals')}</Table.Th>
             <Table.Th ta="right">{t('year.surplus')}</Table.Th>
             <Table.Th ta="right">{t('common.status')}</Table.Th>
           </Table.Tr>
@@ -304,6 +307,7 @@ export default function YearDashboard() {
               </Table.Td>
               <Table.Td ta="right"><MoneyText cents={m.incomeTotalCents} /></Table.Td>
               <Table.Td ta="right"><MoneyText cents={m.expenseTotalCents} /></Table.Td>
+              <Table.Td ta="right"><MoneyText cents={m.withdrawalsCents} /></Table.Td>
               <Table.Td ta="right"><MoneyText cents={m.surplusCents} colored /></Table.Td>
               <Table.Td ta="right">
                 {m.status ? (
@@ -318,6 +322,7 @@ export default function YearDashboard() {
             <Table.Td>{t('year.yearTotal')}</Table.Td>
             <Table.Td ta="right"><MoneyText cents={data.yearIncomeTotalCents} /></Table.Td>
             <Table.Td ta="right"><MoneyText cents={data.yearExpenseTotalCents} /></Table.Td>
+            <Table.Td ta="right"><MoneyText cents={data.yearWithdrawalsTotalCents} /></Table.Td>
             <Table.Td ta="right"><MoneyText cents={data.yearSurplusCents} colored /></Table.Td>
             <Table.Td />
           </Table.Tr>

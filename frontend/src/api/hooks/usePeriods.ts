@@ -113,6 +113,28 @@ export function useMonthOverview(periodId: number | undefined) {
   })
 }
 
+export interface CreateSavingsWithdrawalInput {
+  potId: number
+  amountCents: number
+  description: string
+  entryDate: string
+}
+
+export function useCreateSavingsWithdrawal(periodId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CreateSavingsWithdrawalInput) =>
+      api.post(`/api/periods/${periodId}/savings-withdrawals`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['period', periodId] })
+      qc.invalidateQueries({ queryKey: ['periods'] })
+      qc.invalidateQueries({ queryKey: ['year-summary'] })
+      invalidatePeriodAggregates(qc)
+      invalidatePotLedgerQueries(qc)
+    },
+  })
+}
+
 export function useCreatePeriod() {
   const qc = useQueryClient()
   return useMutation({

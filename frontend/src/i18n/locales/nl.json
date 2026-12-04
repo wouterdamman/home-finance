@@ -35,7 +35,8 @@
     "lockConfirm": "Definitief vergrendelen",
     "unlockConfirm": "Ontgrendelen",
     "prevYear": "Vorig jaar",
-    "nextYear": "Volgend jaar"
+    "nextYear": "Volgend jaar",
+    "withdrawals": "Opnames"
   },
   "trends": {
     "title": "Trends",
@@ -205,7 +206,14 @@
     "expectedKindExpense": "Uitgave",
     "expectedKindIncome": "Inkomen",
     "goToTransactions": "Naar transacties",
-    "goToIncome": "Naar inkomsten"
+    "goToIncome": "Naar inkomsten",
+    "savingsWithdrawals": "Opnames spaargeld",
+    "addWithdrawal": "Opname toevoegen",
+    "withdrawalPot": "Pot",
+    "surplusFormula": "Inkomsten − uitgaven + opnames",
+    "noWithdrawals": "Geen opnames geboekt",
+    "deleteWithdrawalConfirm": "Deze opname uit het potgrootboek verwijderen? Ze telt dan niet meer mee in het overschot van deze maand.",
+    "totalWithdrawals": "Totaal opnames"
   },
   "tx": {
     "status": {
@@ -249,7 +257,10 @@
     "targetDate": "Streefdatum",
     "targetProgress": "{{percent}}% van doel",
     "totalSavedLabel": "Totaal gespaard ({{count}} potjes)",
-    "amountRequired": "Vul een bedrag in."
+    "amountRequired": "Vul een bedrag in.",
+    "bookInMonth": "Boeken in maand",
+    "bookedIn": "Geboekt in {{month}}",
+    "bookMonth": "Maand"
   },
   "kids": {
     "title": "Sparen kinderen",

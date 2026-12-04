@@ -35,7 +35,8 @@
     "lockConfirm": "Lock permanently",
     "unlockConfirm": "Unlock",
     "prevYear": "Previous year",
-    "nextYear": "Next year"
+    "nextYear": "Next year",
+    "withdrawals": "Withdrawals"
   },
   "trends": {
     "title": "Trends",
@@ -205,7 +206,14 @@
     "expectedKindExpense": "Expense",
     "expectedKindIncome": "Income",
     "goToTransactions": "Go to transactions",
-    "goToIncome": "Go to income"
+    "goToIncome": "Go to income",
+    "savingsWithdrawals": "Savings withdrawals",
+    "addWithdrawal": "Add withdrawal",
+    "withdrawalPot": "Pot",
+    "surplusFormula": "Income − expenses + withdrawals",
+    "noWithdrawals": "No withdrawals booked",
+    "deleteWithdrawalConfirm": "Delete this withdrawal from the pot ledger? It will no longer count toward this month’s surplus.",
+    "totalWithdrawals": "Total withdrawals"
   },
   "tx": {
     "status": {
@@ -249,7 +257,10 @@
     "targetDate": "Target date",
     "targetProgress": "{{percent}}% of goal",
     "totalSavedLabel": "Total saved ({{count}} pots)",
-    "amountRequired": "Enter an amount."
+    "amountRequired": "Enter an amount.",
+    "bookInMonth": "Book in month",
+    "bookedIn": "Booked in {{month}}",
+    "bookMonth": "Month"
   },
   "kids": {
     "title": "Kids Savings",

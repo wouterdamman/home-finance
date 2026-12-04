@@ -2,18 +2,20 @@ import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Title, Text, Group, Button, Badge, Skeleton, Alert, Table,
-  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal,
+  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal, TextInput,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
+import { DateInput } from '@mantine/dates'
 import { modals } from '@mantine/modals'
 import { IconTrash, IconX, IconDotsVertical, IconPlus, IconPencil, IconArrowsSort } from '@tabler/icons-react'
 import { notifications } from '@mantine/notifications'
 import { useTranslation } from 'react-i18next'
-import { useYearSummary, useMonthOverview, useClosePeriod, useReopenPeriod, useUpdateBudgetLine, useCreateBudgetLine, useDeleteBudgetLine, useDeletePeriod } from '../api/hooks/usePeriods'
+import dayjs from 'dayjs'
+import { useYearSummary, useMonthOverview, useClosePeriod, useReopenPeriod, useUpdateBudgetLine, useCreateBudgetLine, useDeleteBudgetLine, useDeletePeriod, useCreateSavingsWithdrawal } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
 import { useUpdateIncome, useDeleteIncome, useCreateIncome } from '../api/hooks/useIncomes'
 import { useReplaceSplits } from '../api/hooks/useSplits'
-import { useCategories, usePots, useIncomeSources } from '../api/hooks/useSettings'
+import { useCategories, usePots, useIncomeSources, useDeletePotEntry } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
@@ -130,6 +132,13 @@ export default function MonthOverview() {
   const { data: incomeSources } = useIncomeSources()
   const { data: potsList } = usePots()
   const [newSplitPotId, setNewSplitPotId] = useState<string | null>(null)
+  const [wdPotId, setWdPotId] = useState<string | null>(null)
+  const [wdAmount, setWdAmount] = useState<number | string>('')
+  const [wdDescription, setWdDescription] = useState('')
+  const [wdDate, setWdDate] = useState<string | null>(null)
+  const [withdrawalSheetOpen, setWithdrawalSheetOpen] = useState(false)
+  const createWithdrawal = useCreateSavingsWithdrawal(periodId ?? 0)
+  const deletePotEntry = useDeletePotEntry()
 
   if (summary.isLoading || overviewQuery.isLoading) return <Skeleton h={600} mt="md" />
   if (summary.error || overviewQuery.error) return <Alert color="red">{t('common.error')}</Alert>
@@ -140,7 +149,7 @@ export default function MonthOverview() {
   )
   if (!overview) return <Skeleton h={600} />
 
-  const { period, incomes, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits } = overview
+  const { period, incomes, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents } = overview
   const isClosed = period.status === 'closed'
   const monthName = monthNames[m]
 
@@ -155,6 +164,40 @@ export default function MonthOverview() {
   const usedIncomeSourceIds = new Set(incomes.filter(inc => inc.entryType === 'normal').map(inc => inc.sourceId).filter((id): id is number => id != null))
   const availableIncomeSources = (incomeSources ?? []).filter(s => !usedIncomeSourceIds.has(s.id))
   const incomeSourceById = new Map((incomeSources ?? []).map(s => [s.id, s] as const))
+
+  const withdrawalPots = (potsList ?? []).filter(p => p.kind === 'normal' && !p.archivedAt)
+  const withdrawalPotOptions = withdrawalPots.map(p => ({ value: String(p.id), label: p.name }))
+  const effectiveWdPotId = wdPotId ?? (withdrawalPots[0] ? String(withdrawalPots[0].id) : null)
+  const firstOfMonth = dayjs(`${y}-${String(m).padStart(2, '0')}-01`)
+  const defaultWdDate = dayjs().isSame(firstOfMonth, 'month') ? dayjs().format('YYYY-MM-DD') : firstOfMonth.format('YYYY-MM-DD')
+  const withdrawalDate = wdDate ?? defaultWdDate
+  const canAddWithdrawal = !!effectiveWdPotId && parseCents(wdAmount) > 0 && !!withdrawalDate
+
+  const handleAddWithdrawal = () => {
+    if (!effectiveWdPotId) return
+    const cents = parseCents(wdAmount)
+    if (cents <= 0) {
+      notifications.show({ color: 'red', message: t('pots.amountRequired') })
+      return
+    }
+    createWithdrawal.mutate(
+      { potId: Number(effectiveWdPotId), amountCents: cents, description: wdDescription, entryDate: withdrawalDate },
+      {
+        onSuccess: () => { setWdAmount(''); setWdDescription(''); setWithdrawalSheetOpen(false) },
+        onError: (err: unknown) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }),
+      },
+    )
+  }
+
+  const handleDeleteWithdrawal = (w: { id: number; potName: string }) => modals.openConfirmModal({
+    title: t('month.savingsWithdrawals'),
+    children: <Text size="sm">{t('month.deleteWithdrawalConfirm')}</Text>,
+    labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
+    confirmProps: { color: 'red' },
+    onConfirm: () => deletePotEntry.mutate(w.id, {
+      onError: (err) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }),
+    }),
+  })
 
   const handleAddBudgetLine = () => {
     if (!newCategoryId) return
@@ -398,6 +441,9 @@ export default function MonthOverview() {
         <Title order={3}>{monthName} {y}</Title>
 
         <HeroStat label={t('month.surplusLabel')} value={<MoneyText cents={surplusCents} span fw={800} size="2.5rem" colored />} />
+        <Text size="xs" c="dimmed" ta="center">
+          {t('month.surplusFormula')}: <MoneyText cents={incomeTotalCents} span size="xs" /> − <MoneyText cents={expenseTotalCents} span size="xs" /> + <MoneyText cents={withdrawalsTotalCents} span size="xs" />
+        </Text>
 
         <Stack gap="xs">
           <Group justify="space-between">
@@ -502,6 +548,37 @@ export default function MonthOverview() {
         </Stack>
 
         <Stack gap="xs">
+          <Text fw={600} size="sm">{t('month.savingsWithdrawals')}</Text>
+          <MobileList>
+            {savingsWithdrawals.map(w => (
+              <MobileListRow
+                key={w.id}
+                title={w.potName}
+                subtitle={[dayjs(w.entryDate).format('DD-MM-YYYY'), w.description].filter(Boolean).join(' · ')}
+                trailing={<MoneyText cents={w.amountCents} fw={600} />}
+                swipeAction={!isClosed ? {
+                  label: <IconTrash size={18} />,
+                  destructive: true,
+                  onTrigger: () => handleDeleteWithdrawal(w),
+                } : undefined}
+              />
+            ))}
+            {!isClosed && (
+              <MobileListRow
+                title={t('month.addWithdrawal')}
+                leftSection={<IconPlus size={16} />}
+                onClick={() => setWithdrawalSheetOpen(true)}
+              />
+            )}
+          </MobileList>
+          {savingsWithdrawals.length === 0 && <Text size="sm" c="dimmed" px="xs">{t('month.noWithdrawals')}</Text>}
+          <Group justify="space-between" px="xs">
+            <Text fw={700} size="sm">{t('month.totalWithdrawals')}</Text>
+            <MoneyText cents={withdrawalsTotalCents} fw={700} />
+          </Group>
+        </Stack>
+
+        <Stack gap="xs">
           <Group justify="space-between">
             <Text fw={600} size="sm">{t('month.splitSection')}</Text>
             <Group gap="xs">
@@ -571,6 +648,20 @@ export default function MonthOverview() {
               </Group>
             </>
           )}
+        </BottomSheet>
+
+        <BottomSheet opened={withdrawalSheetOpen} onClose={() => setWithdrawalSheetOpen(false)} title={t('month.addWithdrawal')}>
+          <Select
+            label={t('month.withdrawalPot')}
+            data={withdrawalPotOptions}
+            value={effectiveWdPotId}
+            onChange={setWdPotId}
+            allowDeselect={false}
+          />
+          <DateInput label={t('common.date')} value={withdrawalDate} onChange={setWdDate} valueFormat="DD-MM-YYYY" />
+          <TextInput label={t('pots.description')} value={wdDescription} onChange={(e) => setWdDescription(e.target.value)} />
+          <NumberInput label={t('common.amount')} value={wdAmount} onChange={setWdAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" />
+          <Button disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('common.add')}</Button>
         </BottomSheet>
 
         <BottomSheet opened={budgetSheetOpen} onClose={() => setBudgetSheetOpen(false)} title={t('month.addCategory')}>
@@ -940,6 +1031,58 @@ export default function MonthOverview() {
         </Table.ScrollContainer>
       </Paper>
 
+      {/* Savings withdrawals */}
+      <Paper shadow="xs" p="md" withBorder>
+        <Title order={4} mb="sm">{t('month.savingsWithdrawals')}</Title>
+        {savingsWithdrawals.length === 0 ? (
+          <Text size="sm" c="dimmed">{t('month.noWithdrawals')}</Text>
+        ) : (
+          <Table.ScrollContainer minWidth={420}>
+          <Table>
+            <Table.Tbody>
+              {savingsWithdrawals.map(w => (
+                <Table.Tr key={w.id}>
+                  <Table.Td><Text size="sm">{dayjs(w.entryDate).format('DD-MM-YYYY')}</Text></Table.Td>
+                  <Table.Td><Text size="sm">{w.potName}</Text></Table.Td>
+                  <Table.Td><Text size="sm" c="dimmed">{w.description}</Text></Table.Td>
+                  <Table.Td ta="right"><MoneyText cents={w.amountCents} /></Table.Td>
+                  {!isClosed && (
+                    <Table.Td w={40}>
+                      <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => handleDeleteWithdrawal(w)}><IconTrash size={14} /></ActionIcon>
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+            <Table.Tfoot>
+              <Table.Tr fw={700}>
+                <Table.Td colSpan={3}>{t('month.totalWithdrawals')}</Table.Td>
+                <Table.Td ta="right"><MoneyText cents={withdrawalsTotalCents} /></Table.Td>
+                {!isClosed && <Table.Td w={40} />}
+              </Table.Tr>
+            </Table.Tfoot>
+          </Table>
+          </Table.ScrollContainer>
+        )}
+        {!isClosed && (
+          <Group align="flex-end" gap="xs" mt="md" wrap="wrap">
+            <Select
+              size="sm"
+              label={t('month.withdrawalPot')}
+              data={withdrawalPotOptions}
+              value={effectiveWdPotId}
+              onChange={setWdPotId}
+              allowDeselect={false}
+              w={180}
+            />
+            <DateInput size="sm" label={t('common.date')} value={withdrawalDate} onChange={setWdDate} valueFormat="DD-MM-YYYY" w={140} />
+            <TextInput size="sm" label={t('pots.description')} value={wdDescription} onChange={(e) => setWdDescription(e.target.value)} flex={1} miw={160} />
+            <NumberInput size="sm" label={t('common.amount')} value={wdAmount} onChange={setWdAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" w={140} />
+            <Button size="sm" disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('month.addWithdrawal')}</Button>
+          </Group>
+        )}
+      </Paper>
+
       {/* Surplus banner */}
       <Paper
         shadow="xs"
@@ -955,6 +1098,9 @@ export default function MonthOverview() {
           <Title order={3}>{t('month.surplusLabel')}</Title>
           <MoneyText cents={surplusCents} size="xl" fw={800} colored />
         </Group>
+        <Text size="xs" c="dimmed" ta="right" mt={4}>
+          {t('month.surplusFormula')}: <MoneyText cents={incomeTotalCents} span size="xs" /> − <MoneyText cents={expenseTotalCents} span size="xs" /> + <MoneyText cents={withdrawalsTotalCents} span size="xs" />
+        </Text>
       </Paper>
 
       {/* Splits */}

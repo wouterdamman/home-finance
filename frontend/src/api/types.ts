@@ -20,7 +20,17 @@ export interface Period {
   closedAt?: string
   incomeTotalCents?: number
   expenseTotalCents?: number
+  withdrawalsCents?: number
   surplusCents?: number
+}
+
+export interface SavingsWithdrawal {
+  id: number
+  potId: number
+  potName: string
+  amountCents: number
+  description: string
+  entryDate: string
 }
 
 export interface IncomeEntry {
@@ -96,6 +106,7 @@ export interface PotLedgerEntry {
   description: string
   entryDate: string
   runningBalance: number
+  bookedPeriod?: { id: number; year: number; month: number; status: 'open' | 'closed' } | null
 }
 
 export interface MonthOverview {
@@ -104,6 +115,8 @@ export interface MonthOverview {
   incomeTotalCents: number
   budgetLines: BudgetLine[]
   expenseTotalCents: number
+  withdrawalsTotalCents: number
+  savingsWithdrawals: SavingsWithdrawal[]
   surplusCents: number
   splits: PotSplit[]
   splitPercentageTotal: string
@@ -137,6 +150,7 @@ export interface YearSummaryMonth {
   status?: 'open' | 'closed'
   incomeTotalCents: number
   expenseTotalCents: number
+  withdrawalsCents: number
   surplusCents: number
 }
 
@@ -146,6 +160,7 @@ export interface YearSummary {
   months: YearSummaryMonth[]
   yearIncomeTotalCents: number
   yearExpenseTotalCents: number
+  yearWithdrawalsTotalCents: number
   yearSurplusCents: number
   potBalances: PotBalance[]
 }

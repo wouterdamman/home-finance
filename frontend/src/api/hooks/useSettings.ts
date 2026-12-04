@@ -199,41 +199,42 @@ export function usePotLedger(potId: number | undefined) {
   })
 }
 
+// A booked withdrawal changes its month's surplus, so these also refresh the
+// period overview and the aggregates, not just the pot's own ledger. Ledger
+// keys are prefix-invalidated because update/delete don't know the pot id
+// (a withdrawal row is deleted from MonthOverview, not from its pot page).
+function invalidatePotEntryDependents(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['pot-ledger'] })
+  qc.invalidateQueries({ queryKey: ['pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['year-summary'] })
+  qc.invalidateQueries({ queryKey: ['period'] })
+  qc.invalidateQueries({ queryKey: ['periods'] })
+  invalidatePeriodAggregates(qc)
+}
+
 export function useCreatePotEntry(potId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { entryType: string; amountCents: number; description: string; entryDate?: string }) =>
+    mutationFn: (body: { entryType: string; amountCents: number; description: string; entryDate?: string; periodId?: number }) =>
       api.post(`/api/pots/${potId}/entries`, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
-export function useUpdatePotEntry(potId: number) {
+export function useUpdatePotEntry() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, amountCents }: { id: number; amountCents: number }) =>
       api.patch(`/api/pot-entries/${id}`, { amountCents }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
-export function useDeletePotEntry(potId: number) {
+export function useDeletePotEntry() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/api/pot-entries/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
