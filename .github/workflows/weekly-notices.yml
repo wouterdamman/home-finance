@@ -1,0 +1,59 @@
+name: Weekly notices
+
+# The two nudges of the weekly release process, as issues assigned to the owner
+# (see .github/scripts/weekly-notices.sh):
+#   Friday  - open major dependency PRs, to review Friday evening / Saturday
+#   Sunday  - the weekly release PR, if it is still open, so it is merged in time
+#
+# Cron times are UTC: Friday 16:00 is 17:00/18:00 in the Netherlands and Sunday
+# 12:00 is 13:00/14:00. `workflow_dispatch` runs either by hand; `dry_run` (the
+# default for a manual run) only prints what it would do.
+
+on:
+  schedule:
+    - cron: '0 16 * * 5'
+    - cron: '0 12 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which notice'
+        type: choice
+        options: [friday, sunday]
+        required: true
+      dry_run:
+        description: 'Only print what would happen'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  notify:
+    name: Weekly notice
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Pick the notice
+        id: mode
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          if [ -n "$INPUT_MODE" ]; then
+            echo "mode=$INPUT_MODE" >> "$GITHUB_OUTPUT"
+          elif [ "$(date -u +%u)" = "5" ]; then
+            echo "mode=friday" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=sunday" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Send the notice
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          OWNER: ${{ github.repository_owner }}
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: bash .github/scripts/weekly-notices.sh "$MODE"

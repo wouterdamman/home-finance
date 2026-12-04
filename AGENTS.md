@@ -187,3 +187,63 @@ docker run -d --name hf-test -e POSTGRES_USER=homefinance -e POSTGRES_PASSWORD=h
 export DATABASE_URL='postgres://homefinance:homefinance@localhost:5434/homefinance?sslmode=disable'
 cd backend && go run ./cmd/server --migrate-only && go test -tags integration ./...
 ```
+
+## Release process
+
+One weekly release, plus a separate patch release for security fixes. Nothing here is
+done by hand except merging the release PR.
+
+**Week (Mon-Fri).** Renovate opens grouped PRs before 06:00 (one each for Go modules, npm
+runtime deps, npm dev deps, Dockerfile base images, CI/dev tooling) and they auto-merge
+through GitHub's native auto-merge once the required checks pass (`Backend`, `Frontend`,
+`Docker build`, `E2E`; ruleset on `main`). Go modules, npm runtime deps and base images are
+`fix(deps)` so they land in the release; dev/CI tooling is `chore(deps)` and does not.
+Non-security npm/Go updates wait 3 days (`minimumReleaseAge`). **Majors** are only created
+on Friday mornings, labelled `major`, and never auto-merge: review them Friday evening or
+Saturday (`weekly-notices.yml` lists them on Friday 16:00 UTC).
+
+**Sunday.** release-please keeps one release PR open all week. Merge it **before 18:00** so
+the image is built and Renovate on the homelab (a separate repo and process) picks it up
+Monday morning. The build takes a few minutes. `weekly-notices.yml` reminds at 12:00 UTC
+if it is still open. Every weekly release is a **minor** (`versioning: always-bump-minor`),
+even a fixes-only week; patch versions are reserved for hotfixes, so the two series can
+never collide and no hotfix ever has to be synced back into `main`.
+
+**Security fixes.** A CVE produces two PRs: one on `main` (merged at any time, no schedule
+or age wait, ships with the next weekly release) and one on `release/X.Y.x`, the hotfix
+branch of the live release. Merging that one makes release-please open a patch release PR
+(`1.27.1`) there; `hotfix-notify.yml` opens an issue assigned to the owner. Merging that
+release PR builds and publishes the patch image alone, without the week's other changes.
+(As of 2026-12-04 this path is built and each part tested, but no real CVE has gone through
+it yet: if the first one misbehaves, check that Renovate's `vulnerabilityAlerts` really
+re-enables updates on `release/*` after the rule that disables them there.)
+A base-image CVE has no advisory, so Renovate opens no PR for it: `image-scan.yml` scans
+the live image daily and opens an issue; an urgent one needs a hotfix prepared by hand.
+
+**Moving parts**
+- `release.yml`: release-please (on `main` and `release/**`, `target-branch` = the branch it
+  runs on), image build, cleanup, and the `release-branch` job. `latest` only moves for the
+  highest version, so a late hotfix cannot move it backwards.
+- `cut-release-branch.yml` + `.github/scripts/cut-release-branch.sh`: after each weekly
+  release, create `release/X.Y.x` from the tag, set release-please to `always-bump-patch`,
+  copy main's `.github/workflows` and `.github/scripts` onto it, and delete the previous
+  `release/*` branch. Run it by hand (`workflow_dispatch`, input `tag`) to re-sync the
+  workflows on an existing branch.
+- GitHub App `home-finance-release` (variable `RELEASE_APP_ID`, secret
+  `RELEASE_APP_PRIVATE_KEY`; contents, pull-requests and workflows write). Release-please
+  and the branch cut use its token, not `GITHUB_TOKEN`.
+
+**Gotchas that each cost time**
+- Pushes and PRs made with `GITHUB_TOKEN` trigger no workflows, so a release PR created
+  with it never ran CI and, with the required checks, could never be merged. Use the App token.
+- A branch runs the workflows that are *on that branch*. `release/X.Y.x` is cut from an old
+  tag, so it only works because the cut copies main's current workflows onto it. A new or
+  changed workflow only reaches the existing release branch after re-running the cut workflow.
+- Two rulesets: `main` and `release-branches` (`release/**`). The latter requires the same
+  four checks, has no delete restriction (the cut deletes the old branch) and lists the App
+  as bypass actor, because its own pushes (branch creation, workflow sync) cannot carry checks.
+- The image is built by cross-compiling (`--platform=$BUILDPLATFORM`), not under QEMU: the
+  arm64 half was most of a 15 minute release, now a few minutes. Do not add a `RUN` to the
+  final Dockerfile stage; CI builds both architectures without QEMU and fails if one appears.
+- `chore(deps)` never triggers a release; if a dependency that ships is bumped under that
+  type, the release PR will not mention it. The rules in `renovate.json` set the types.
