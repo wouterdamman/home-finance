@@ -42,4 +42,6 @@ backend/migrations/0004_my_change.sql
 
 ## Releases
 
-Releases are fully automated via release-please. Merge to `main` → release-please opens a Release PR → merge that → tag + image + CHANGELOG generated automatically.
+Releases are automated via release-please. Merging to `main` keeps one Release PR open and up to date; merging that PR cuts the tag, builds the image and writes the CHANGELOG. The maintainer merges it once a week, and every weekly release is a minor version (for example 1.27.0). A security fix can be released on its own as a patch version (1.27.1) from the `release/X.Y.x` branch of the live release, without the week's other changes.
+
+Conventional commit types decide what a release contains: `feat`, `fix` and `perf` are listed in the changelog, `chore` and `docs` are not. The full flow, including how Renovate fits in, is described in the "Release process" section of `AGENTS.md`.
