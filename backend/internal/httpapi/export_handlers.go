@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/wouterdamman/home-finance/internal/domain"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -24,6 +25,7 @@ type monthTotal struct {
 	Status            *string
 	IncomeTotalCents  int64
 	ExpenseTotalCents int64
+	WithdrawalsCents  int64
 }
 
 // parseMonthsParam parses a comma-separated list of month numbers (1-12).
@@ -128,7 +130,7 @@ func (s *Server) handleExportYear(w http.ResponseWriter, r *http.Request) {
 		mt := monthTotal{Month: month, Status: status}
 		if periodID != nil {
 			var err error
-			mt.IncomeTotalCents, mt.ExpenseTotalCents, err = s.writeMonthSheet(ctx, cw, headerStyle, year, month, *periodID)
+			mt.IncomeTotalCents, mt.ExpenseTotalCents, mt.WithdrawalsCents, err = s.writeMonthSheet(ctx, cw, headerStyle, year, month, *periodID)
 			if err != nil {
 				dbError(w, "export: write month sheet", err)
 				return
@@ -165,7 +167,7 @@ func (s *Server) handleExportYear(w http.ResponseWriter, r *http.Request) {
 // budget lines (effective amount — transaction sum for tracked lines,
 // otherwise the budgeted amount), and the underlying transactions for
 // tracked lines. Returns the income/expense totals for the year-overview sheet.
-func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyle int, year, month int, periodID int64) (incomeTotal, expenseTotal int64, err error) {
+func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyle int, year, month int, periodID int64) (incomeTotal, expenseTotal, withdrawalTotal int64, err error) {
 	sheetName := fmt.Sprintf("%d-%02d", year, month)
 	cw.f.NewSheet(sheetName)
 	row := 1
@@ -198,7 +200,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		FROM income_entries ie LEFT JOIN income_sources src ON src.id = ie.source_id
 		WHERE ie.period_id=$1 ORDER BY ie.sort_order, ie.id`, periodID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	for incRows.Next() {
 		var label string
@@ -206,7 +208,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		var itemized bool
 		if err := incRows.Scan(&label, &cents, &itemized, &txCents); err != nil {
 			incRows.Close()
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		effective := cents
 		if itemized {
@@ -219,7 +221,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	}
 	incRows.Close()
 	if err := incRows.Err(); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	cw.SetCellValue(sheetName, cellRef("A", row), "Totaal inkomsten")
 	cw.SetCellValue(sheetName, cellRef("B", row), float64(incomeTotal)/100)
@@ -242,7 +244,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		FROM budget_lines bl LEFT JOIN categories c ON c.id = bl.category_id
 		WHERE bl.period_id=$1 ORDER BY bl.sort_order, bl.id`, periodID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	for blRows.Next() {
 		var label string
@@ -250,7 +252,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		var tracks bool
 		if err := blRows.Scan(&label, &amountCents, &tracks, &txCents); err != nil {
 			blRows.Close()
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		effective := amountCents
 		typeLabel := "Vast"
@@ -266,15 +268,47 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	}
 	blRows.Close()
 	if err := blRows.Err(); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	cw.SetCellValue(sheetName, cellRef("A", row), "Totaal uitgaven")
 	cw.SetCellValue(sheetName, cellRef("B", row), float64(expenseTotal)/100)
 	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("B", row), headerStyle)
 	row += 2
 
+	// ── Savings withdrawals booked into this month ───────────
+	// Counted in Surplus below. The importer ignores this section (it sits
+	// outside the sections parseExportSheet reads), so a reimport never turns
+	// these rows into transactions or income.
+	withdrawals, err := bookedWithdrawals(ctx, s.pool, periodID)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=$1`, periodID).Scan(&withdrawalTotal); err != nil {
+		return 0, 0, 0, err
+	}
+	cw.SetCellValue(sheetName, cellRef("A", row), "Opnames spaargeld")
+	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("A", row), headerStyle)
+	row++
+	cw.SetCellValue(sheetName, cellRef("A", row), "Datum")
+	cw.SetCellValue(sheetName, cellRef("B", row), "Spaarpot")
+	cw.SetCellValue(sheetName, cellRef("C", row), "Omschrijving")
+	cw.SetCellValue(sheetName, cellRef("D", row), "Bedrag")
+	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("D", row), headerStyle)
+	row++
+	for _, w := range withdrawals {
+		cw.SetCellValue(sheetName, cellRef("A", row), w.EntryDate)
+		cw.SetCellValue(sheetName, cellRef("B", row), sanitizeExportCell(w.PotName))
+		cw.SetCellValue(sheetName, cellRef("C", row), sanitizeExportCell(w.Description))
+		cw.SetCellValue(sheetName, cellRef("D", row), float64(w.AmountCents)/100)
+		row++
+	}
+	cw.SetCellValue(sheetName, cellRef("A", row), "Totaal opnames")
+	cw.SetCellValue(sheetName, cellRef("B", row), float64(withdrawalTotal)/100)
+	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("B", row), headerStyle)
+	row += 2
+
 	cw.SetCellValue(sheetName, cellRef("A", row), "Surplus")
-	cw.SetCellValue(sheetName, cellRef("B", row), float64(incomeTotal-expenseTotal)/100)
+	cw.SetCellValue(sheetName, cellRef("B", row), float64(domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalTotal))/100)
 	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("B", row), headerStyle)
 	row += 2
 
@@ -288,7 +322,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
 		WHERE t.period_id=$1 ORDER BY t.tx_date NULLS LAST, t.id`, periodID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	type txLine struct {
 		category, desc, date string
@@ -300,7 +334,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		var txDate *time.Time
 		if err := txRows.Scan(&line.category, &line.desc, &line.cents, &txDate); err != nil {
 			txRows.Close()
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		if txDate != nil {
 			line.date = txDate.Format("2006-01-02")
@@ -309,7 +343,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	}
 	txRows.Close()
 	if err := txRows.Err(); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 
 	if len(txLines) > 0 {
@@ -340,7 +374,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		FROM income_transactions it LEFT JOIN income_sources src ON src.id = it.source_id
 		WHERE it.period_id=$1 ORDER BY it.tx_date NULLS LAST, it.id`, periodID)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	type incomeTxLine struct {
 		source, desc, date string
@@ -352,7 +386,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		var txDate *time.Time
 		if err := itxRows.Scan(&line.source, &line.desc, &line.cents, &txDate); err != nil {
 			itxRows.Close()
-			return 0, 0, err
+			return 0, 0, 0, err
 		}
 		if txDate != nil {
 			line.date = txDate.Format("2006-01-02")
@@ -361,7 +395,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	}
 	itxRows.Close()
 	if err := itxRows.Err(); err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 
 	if len(incomeTxLines) > 0 {
@@ -387,7 +421,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	cw.f.SetColWidth(sheetName, "A", "A", 28)
 	cw.f.SetColWidth(sheetName, "B", "D", 16)
 
-	return incomeTotal, expenseTotal, nil
+	return incomeTotal, expenseTotal, withdrawalTotal, nil
 }
 
 // sanitizeExportCell defuses spreadsheet formula injection in user-entered
@@ -413,38 +447,41 @@ func writeYearOverviewSheet(cw *cellWriter, headerStyle int, year int, totals []
 	cw.SetCellValue(sheetName, "A1", fmt.Sprintf("Jaaroverzicht %d", year))
 	cw.SetCellStyle(sheetName, "A1", "A1", headerStyle)
 
-	headers := []string{"Maand", "Status", "Inkomsten", "Uitgaven", "Surplus"}
+	headers := []string{"Maand", "Status", "Inkomsten", "Uitgaven", "Opnames", "Surplus"}
 	for i, h := range headers {
 		col, _ := excelize.ColumnNumberToName(i + 1)
 		cw.SetCellValue(sheetName, cellRef(col, 3), h)
 	}
-	cw.SetCellStyle(sheetName, "A3", "E3", headerStyle)
+	cw.SetCellStyle(sheetName, "A3", "F3", headerStyle)
 
 	row := 4
-	var yearIncome, yearExpense int64
+	var yearIncome, yearExpense, yearWithdrawals int64
 	for _, mt := range totals {
 		status := "—"
 		if mt.Status != nil {
 			status = *mt.Status
 		}
-		surplus := mt.IncomeTotalCents - mt.ExpenseTotalCents
+		surplus := domain.ComputeSurplus(mt.IncomeTotalCents, mt.ExpenseTotalCents, mt.WithdrawalsCents)
 		cw.SetCellValue(sheetName, cellRef("A", row), dutchMonthNames[mt.Month])
 		cw.SetCellValue(sheetName, cellRef("B", row), status)
 		cw.SetCellValue(sheetName, cellRef("C", row), float64(mt.IncomeTotalCents)/100)
 		cw.SetCellValue(sheetName, cellRef("D", row), float64(mt.ExpenseTotalCents)/100)
-		cw.SetCellValue(sheetName, cellRef("E", row), float64(surplus)/100)
+		cw.SetCellValue(sheetName, cellRef("E", row), float64(mt.WithdrawalsCents)/100)
+		cw.SetCellValue(sheetName, cellRef("F", row), float64(surplus)/100)
 		yearIncome += mt.IncomeTotalCents
 		yearExpense += mt.ExpenseTotalCents
+		yearWithdrawals += mt.WithdrawalsCents
 		row++
 	}
 	cw.SetCellValue(sheetName, cellRef("A", row), "Totaal")
 	cw.SetCellValue(sheetName, cellRef("C", row), float64(yearIncome)/100)
 	cw.SetCellValue(sheetName, cellRef("D", row), float64(yearExpense)/100)
-	cw.SetCellValue(sheetName, cellRef("E", row), float64(yearIncome-yearExpense)/100)
-	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("E", row), headerStyle)
+	cw.SetCellValue(sheetName, cellRef("E", row), float64(yearWithdrawals)/100)
+	cw.SetCellValue(sheetName, cellRef("F", row), float64(domain.ComputeSurplus(yearIncome, yearExpense, yearWithdrawals))/100)
+	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("F", row), headerStyle)
 
 	cw.f.SetColWidth(sheetName, "A", "A", 14)
-	cw.f.SetColWidth(sheetName, "B", "E", 14)
+	cw.f.SetColWidth(sheetName, "B", "F", 14)
 }
 
 func (s *Server) writePotBalancesSheet(ctx context.Context, cw *cellWriter, headerStyle int) error {

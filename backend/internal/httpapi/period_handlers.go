@@ -166,12 +166,14 @@ func (s *Server) handleListPeriods(w http.ResponseWriter, r *http.Request) {
 		ClosedAt          *string `json:"closedAt,omitempty"`
 		IncomeTotalCents  int64   `json:"incomeTotalCents"`
 		ExpenseTotalCents int64   `json:"expenseTotalCents"`
+		WithdrawalsCents  int64   `json:"withdrawalsCents"`
 		SurplusCents      int64   `json:"surplusCents"`
 	}
 	rows, err := s.pool.Query(r.Context(), `
 		SELECT p.id, p.year, p.month, p.status, p.closed_at,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id = ie.source_id WHERE ie.period_id = p.id),
-		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id = p.id)
+		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id = p.id),
+		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
 		FROM periods p WHERE p.year = $1 ORDER BY p.month`, year)
 	if err != nil {
 		dbError(w, "handleListPeriods", err)
@@ -182,7 +184,7 @@ func (s *Server) handleListPeriods(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var ca *time.Time
-		if err := rows.Scan(&ro.ID, &ro.Year, &ro.Month, &ro.Status, &ca, &ro.IncomeTotalCents, &ro.ExpenseTotalCents); err != nil {
+		if err := rows.Scan(&ro.ID, &ro.Year, &ro.Month, &ro.Status, &ca, &ro.IncomeTotalCents, &ro.ExpenseTotalCents, &ro.WithdrawalsCents); err != nil {
 			dbError(w, "handleListPeriods scan", err)
 			return
 		}
@@ -190,7 +192,7 @@ func (s *Server) handleListPeriods(w http.ResponseWriter, r *http.Request) {
 			s := ca.Format(time.RFC3339)
 			ro.ClosedAt = &s
 		}
-		ro.SurplusCents = ro.IncomeTotalCents - ro.ExpenseTotalCents
+		ro.SurplusCents = domain.ComputeSurplus(ro.IncomeTotalCents, ro.ExpenseTotalCents, ro.WithdrawalsCents)
 		out = append(out, ro)
 	}
 	if err := rows.Err(); err != nil {
@@ -409,7 +411,17 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	surplus := incomeTotal - expenseTotal
+	var withdrawalsTotal int64
+	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=$1`, id).Scan(&withdrawalsTotal); err != nil {
+		dbError(w, "handleGetPeriodOverview withdrawals", err)
+		return
+	}
+	savingsWithdrawals, err := bookedWithdrawals(ctx, s.pool, id)
+	if err != nil {
+		dbError(w, "handleGetPeriodOverview withdrawal list", err)
+		return
+	}
+	surplus := domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalsTotal)
 
 	type split struct {
 		PotID          int64  `json:"potId"`
@@ -455,15 +467,54 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 	}
 
 	JSON(w, http.StatusOK, map[string]any{
-		"period":               p,
-		"incomes":              incomes,
-		"incomeTotalCents":     incomeTotal,
-		"budgetLines":          lines,
-		"expenseTotalCents":    expenseTotal,
-		"surplusCents":         surplus,
-		"splits":               splits,
-		"splitPercentageTotal": strconv.FormatFloat(splitPctTotal, 'f', 2, 64),
+		"period":                p,
+		"incomes":               incomes,
+		"incomeTotalCents":      incomeTotal,
+		"budgetLines":           lines,
+		"expenseTotalCents":     expenseTotal,
+		"withdrawalsTotalCents": withdrawalsTotal,
+		"savingsWithdrawals":    savingsWithdrawals,
+		"surplusCents":          surplus,
+		"splits":                splits,
+		"splitPercentageTotal":  strconv.FormatFloat(splitPctTotal, 'f', 2, 64),
 	})
+}
+
+// savingsWithdrawal is a pot withdrawal booked into a period. AmountCents is
+// positive here; pot_ledger stores it negative.
+type savingsWithdrawal struct {
+	ID          int64  `json:"id"`
+	PotID       int64  `json:"potId"`
+	PotName     string `json:"potName"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	EntryDate   string `json:"entryDate"`
+}
+
+// bookedWithdrawals lists the savings withdrawals booked into a period, oldest first.
+func bookedWithdrawals(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, periodID int64) ([]savingsWithdrawal, error) {
+	rows, err := q.Query(ctx, `
+		SELECT pl.id, pl.pot_id, pt.name, -pl.amount_cents, pl.description, pl.entry_date
+		FROM pot_ledger pl JOIN pots pt ON pt.id=pl.pot_id
+		WHERE pl.period_id=$1 AND pl.entry_type='withdrawal'
+		ORDER BY pl.entry_date, pl.id`, periodID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]savingsWithdrawal, 0)
+	for rows.Next() {
+		var sw savingsWithdrawal
+		var d time.Time
+		if err := rows.Scan(&sw.ID, &sw.PotID, &sw.PotName, &sw.AmountCents, &sw.Description, &d); err != nil {
+			return nil, err
+		}
+		sw.EntryDate = d.Format("2006-01-02")
+		out = append(out, sw)
+	}
+	return out, rows.Err()
 }
 
 func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
@@ -531,12 +582,12 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	carryYear, carryMonth := nextPeriodOf(periodYear, periodMonth)
 
-	incomeTotal, expenseTotal, err := ledger.PeriodTotals(ctx, tx, id)
+	incomeTotal, expenseTotal, withdrawalsTotal, err := ledger.PeriodTotals(ctx, tx, id)
 	if err != nil {
 		dbError(w, "handleClosePeriod", err)
 		return
 	}
-	surplus := incomeTotal - expenseTotal
+	surplus := domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalsTotal)
 
 	type splitRow struct {
 		PotID int64
@@ -2087,13 +2138,15 @@ func (s *Server) handleYearSummary(w http.ResponseWriter, r *http.Request) {
 		Status            *string `json:"status,omitempty"`
 		IncomeTotalCents  int64   `json:"incomeTotalCents"`
 		ExpenseTotalCents int64   `json:"expenseTotalCents"`
+		WithdrawalsCents  int64   `json:"withdrawalsCents"`
 		SurplusCents      int64   `json:"surplusCents"`
 	}
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.month, p.id, p.status,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
-		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id)
+		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
+		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
 		FROM periods p WHERE p.year=$1 ORDER BY p.month`, year)
 	if err != nil {
 		dbError(w, "handleYearSummary months", err)
@@ -2102,16 +2155,17 @@ func (s *Server) handleYearSummary(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	monthMap := map[int]monthRow{}
-	var yearIncome, yearExpense int64
+	var yearIncome, yearExpense, yearWithdrawals int64
 	for rows.Next() {
 		var mr monthRow
-		if err := rows.Scan(&mr.Month, &mr.PeriodID, &mr.Status, &mr.IncomeTotalCents, &mr.ExpenseTotalCents); err != nil {
+		if err := rows.Scan(&mr.Month, &mr.PeriodID, &mr.Status, &mr.IncomeTotalCents, &mr.ExpenseTotalCents, &mr.WithdrawalsCents); err != nil {
 			dbError(w, "handleYearSummary months scan", err)
 			return
 		}
-		mr.SurplusCents = mr.IncomeTotalCents - mr.ExpenseTotalCents
+		mr.SurplusCents = domain.ComputeSurplus(mr.IncomeTotalCents, mr.ExpenseTotalCents, mr.WithdrawalsCents)
 		yearIncome += mr.IncomeTotalCents
 		yearExpense += mr.ExpenseTotalCents
+		yearWithdrawals += mr.WithdrawalsCents
 		monthMap[mr.Month] = mr
 	}
 	rows.Close()
@@ -2165,13 +2219,14 @@ func (s *Server) handleYearSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, map[string]any{
-		"year":                  year,
-		"locked":                locked,
-		"months":                months,
-		"yearIncomeTotalCents":  yearIncome,
-		"yearExpenseTotalCents": yearExpense,
-		"yearSurplusCents":      yearIncome - yearExpense,
-		"potBalances":           balances,
+		"year":                      year,
+		"locked":                    locked,
+		"months":                    months,
+		"yearIncomeTotalCents":      yearIncome,
+		"yearExpenseTotalCents":     yearExpense,
+		"yearWithdrawalsTotalCents": yearWithdrawals,
+		"yearSurplusCents":          domain.ComputeSurplus(yearIncome, yearExpense, yearWithdrawals),
+		"potBalances":               balances,
 	})
 }
 
@@ -2184,6 +2239,7 @@ func (s *Server) handleTrendsYears(w http.ResponseWriter, r *http.Request) {
 		Year              int   `json:"year"`
 		IncomeTotalCents  int64 `json:"incomeTotalCents"`
 		ExpenseTotalCents int64 `json:"expenseTotalCents"`
+		WithdrawalsCents  int64 `json:"withdrawalsCents"`
 		SurplusCents      int64 `json:"surplusCents"`
 	}
 
@@ -2197,6 +2253,10 @@ func (s *Server) handleTrendsYears(w http.ResponseWriter, r *http.Request) {
 		  (SELECT `+domain.EffectiveExpenseCentsSQL+`
 		  FROM budget_lines bl
 		  JOIN periods p ON p.id=bl.period_id
+		  WHERE p.year=y.year),
+		  (SELECT `+domain.BookedWithdrawalCentsSQL+`
+		  FROM pot_ledger pl
+		  JOIN periods p ON p.id=pl.period_id
 		  WHERE p.year=y.year)
 		FROM years y ORDER BY y.year`)
 	if err != nil {
@@ -2207,11 +2267,11 @@ func (s *Server) handleTrendsYears(w http.ResponseWriter, r *http.Request) {
 	out := make([]yearRow, 0)
 	for rows.Next() {
 		var yr yearRow
-		if err := rows.Scan(&yr.Year, &yr.IncomeTotalCents, &yr.ExpenseTotalCents); err != nil {
+		if err := rows.Scan(&yr.Year, &yr.IncomeTotalCents, &yr.ExpenseTotalCents, &yr.WithdrawalsCents); err != nil {
 			dbError(w, "handleTrendsYears scan", err)
 			return
 		}
-		yr.SurplusCents = yr.IncomeTotalCents - yr.ExpenseTotalCents
+		yr.SurplusCents = domain.ComputeSurplus(yr.IncomeTotalCents, yr.ExpenseTotalCents, yr.WithdrawalsCents)
 		out = append(out, yr)
 	}
 	if err := rows.Err(); err != nil {
@@ -2229,13 +2289,15 @@ func (s *Server) handleTrendsMonthlyTotals(w http.ResponseWriter, r *http.Reques
 		Month             int   `json:"month"`
 		IncomeTotalCents  int64 `json:"incomeTotalCents"`
 		ExpenseTotalCents int64 `json:"expenseTotalCents"`
+		WithdrawalsCents  int64 `json:"withdrawalsCents"`
 		SurplusCents      int64 `json:"surplusCents"`
 	}
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.year, p.month,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
-		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id)
+		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
+		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
 		FROM periods p ORDER BY p.year, p.month`)
 	if err != nil {
 		dbError(w, "handleTrendsMonthlyTotals", err)
@@ -2245,11 +2307,11 @@ func (s *Server) handleTrendsMonthlyTotals(w http.ResponseWriter, r *http.Reques
 	out := make([]monthlyTotal, 0)
 	for rows.Next() {
 		var mt monthlyTotal
-		if err := rows.Scan(&mt.Year, &mt.Month, &mt.IncomeTotalCents, &mt.ExpenseTotalCents); err != nil {
+		if err := rows.Scan(&mt.Year, &mt.Month, &mt.IncomeTotalCents, &mt.ExpenseTotalCents, &mt.WithdrawalsCents); err != nil {
 			dbError(w, "handleTrendsMonthlyTotals scan", err)
 			return
 		}
-		mt.SurplusCents = mt.IncomeTotalCents - mt.ExpenseTotalCents
+		mt.SurplusCents = domain.ComputeSurplus(mt.IncomeTotalCents, mt.ExpenseTotalCents, mt.WithdrawalsCents)
 		out = append(out, mt)
 	}
 	if err := rows.Err(); err != nil {

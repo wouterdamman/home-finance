@@ -746,6 +746,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/periods/current"
   "isCurrentMonth": true,
   "incomeCents": 485000,
   "expenseCents": 312500,
+  "withdrawalsCents": 0,
   "surplusCents": 172500,
   "generatedAt": "2026-11-08T14:30:12Z"
 }
@@ -762,7 +763,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/periods/current"
 | `isCurrentMonth` | boolean | | `true` when the period is the current calendar month in Europe/Amsterdam. `false` means `/periods/current` fell back to another period. | `true` |
 | `incomeCents` | integer | cents | Effective income of the month. See [Effective totals](#effective-totals). | `485000` |
 | `expenseCents` | integer | cents | Effective expenses of the month. | `312500` |
-| `surplusCents` | integer | cents | `incomeCents - expenseCents`. **Can be negative.** | `172500` |
+| `withdrawalsCents` | integer | cents | Savings withdrawals booked into the month in the app (positive). Zero for most months. | `0` |
+| `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `172500` |
 | `generatedAt` | string | RFC 3339, UTC | When the server built the response. | `"2026-11-08T14:30:12Z"` |
 
 There is deliberately no period id.
@@ -862,7 +864,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/years"
 | `periodsClosed` | integer | | Number of closed month periods in the year. | `10` |
 | `incomeCents` | integer | cents | Effective income summed over all the year's periods, open ones included. | `5310000` |
 | `expenseCents` | integer | cents | Effective expenses summed over all the year's periods. | `4688750` |
-| `surplusCents` | integer | cents | `incomeCents - expenseCents`. **Can be negative.** | `621250` |
+| `withdrawalsCents` | integer | cents | Savings withdrawals booked into the year's periods, summed. | `0` |
+| `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `621250` |
 | `averageMonthlySurplusCents` | integer | cents | `surplusCents / (periodsOpen + periodsClosed)`, rounded half away from zero; `0` with no periods. See [Year totals](#year-totals). | `56477` |
 
 Errors: `403 insufficient_scope` without `years:read`.
@@ -1028,8 +1031,12 @@ year screens show:
   with child categories rolled into the parent line.
 - Every other line counts the amount entered on it. Budget targets never count.
 
-`surplusCents` is `incomeCents - expenseCents`, and it can be **negative** when a month or year is
-overspent. Do not clamp it, and do not assume it is positive in templates.
+`surplusCents` is `incomeCents - expenseCents + withdrawalsCents`, and it can be **negative** when a
+month or year is overspent. Do not clamp it, and do not assume it is positive in templates.
+
+`withdrawalsCents` is the savings the household took out of a pot and booked into that month
+(positive). Only withdrawals booked into the period count; a pot withdrawal with no month
+attached does not change the surplus.
 
 ### Picking the current period
 

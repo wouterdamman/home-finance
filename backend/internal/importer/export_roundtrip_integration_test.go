@@ -39,16 +39,18 @@ func TestExportImportRoundTrip(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	const (
-		year        = 2093
+		year        = 2053
 		month       = 7
-		plainSource = "ZTest Salaris 2093"
-		itemSource  = "ZTest Freelance 2093"
-		trackedCat  = "ZTest Boodschappen 2093"
-		fixedCat    = "ZTest Huur 2093"
+		plainSource = "ZTest Salaris 2053"
+		itemSource  = "ZTest Freelance 2053"
+		trackedCat  = "ZTest Boodschappen 2053"
+		fixedCat    = "ZTest Huur 2053"
 	)
 
+	const savingsPot = "ZTest RT savings 2053"
 	t.Cleanup(func() {
 		pool.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
+		pool.Exec(ctx, `DELETE FROM pots WHERE name=$1`, savingsPot)
 		pool.Exec(ctx, `DELETE FROM income_sources WHERE name IN ($1,$2)`, plainSource, itemSource)
 		pool.Exec(ctx, `DELETE FROM categories WHERE name IN ($1,$2)`, trackedCat, fixedCat)
 	})
@@ -78,14 +80,20 @@ func TestExportImportRoundTrip(t *testing.T) {
 
 	exec(`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, sort_order) VALUES ($1,$2,$3,250000,'normal',0)`, periodID, plainID, plainSource)
 	exec(`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, sort_order) VALUES ($1,$2,$3,0,'normal',1)`, periodID, itemID, itemSource)
-	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,30000,'Klus A','2093-07-05')`, periodID, itemID)
+	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,30000,'Klus A','2053-07-05')`, periodID, itemID)
 	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,15000,'Klus B',NULL)`, periodID, itemID)
 
 	exec(`INSERT INTO budget_lines (period_id, category_id, label, amount_cents, tracks_transactions, sort_order) VALUES ($1,$2,$3,40000,true,0)`, periodID, trackedID, trackedCat)
 	exec(`INSERT INTO budget_lines (period_id, category_id, label, amount_cents, tracks_transactions, sort_order) VALUES ($1,$2,$3,100000,false,1)`, periodID, fixedID, fixedCat)
-	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,25000,'AH','2093-07-03')`, periodID, trackedID)
+	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,25000,'AH','2053-07-03')`, periodID, trackedID)
 	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,17000,'Zonder datum',NULL)`, periodID, trackedID)
-	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,-5000,'Retour','2093-07-10')`, periodID, trackedID)
+	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,-5000,'Retour','2053-07-10')`, periodID, trackedID)
+
+	// A booked savings withdrawal sits in the exported Opnames section. The
+	// importer does not read that section back, so it must neither become a
+	// transaction nor disturb the totals; it survives a reimport without wipe.
+	potID := scanID(`INSERT INTO pots (name, kind, sort_order) VALUES ($1,'normal',0) RETURNING id`, savingsPot)
+	exec(`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date) VALUES ($1,$2,'withdrawal',-50000,'ZTest booked','2053-07-12')`, potID, periodID)
 
 	const wantIncome int64 = 295000  // 250000 + (30000 + 15000) itemized
 	const wantExpense int64 = 137000 // (25000 + 17000 - 5000) tracked + 100000 fixed
@@ -96,7 +104,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	srv := httptest.NewServer(httpapi.NewServer(cfg, pool, sm, nil))
 	t.Cleanup(srv.Close)
 
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/export/years/2093?months=7", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/export/years/2053?months=7", nil)
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
@@ -164,6 +172,13 @@ func TestExportImportRoundTrip(t *testing.T) {
 		if gotIE != wantIE || gotITx != wantITx || gotBL != wantBL || gotTx != wantTx {
 			t.Fatalf("pass %d: row counts changed: income_entries %d→%d, income_transactions %d→%d, budget_lines %d→%d, transactions %d→%d",
 				pass, wantIE, gotIE, wantITx, gotITx, wantBL, gotBL, wantTx, gotTx)
+		}
+		var wdRows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pot_ledger WHERE period_id=$1 AND entry_type='withdrawal'`, periodID).Scan(&wdRows); err != nil {
+			t.Fatalf("pass %d: count withdrawals: %v", pass, err)
+		}
+		if wdRows != 1 {
+			t.Fatalf("pass %d: booked withdrawals = %d, want 1 (reimport must not touch them)", pass, wdRows)
 		}
 	}
 

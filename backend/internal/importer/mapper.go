@@ -48,6 +48,7 @@ type MonthReport struct {
 	Month             int   `json:"month"`
 	IncomeTotalCents  int64 `json:"incomeTotalCents"`
 	ExpenseTotalCents int64 `json:"expenseTotalCents"`
+	WithdrawalCents   int64 `json:"withdrawalCents"`
 	SurplusCents      int64 `json:"surplusCents"`
 	Closed            bool  `json:"closed"`
 }
@@ -425,19 +426,17 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		// list endpoint total a period the same way, and filtering here made
 		// the report disagree with what the app shows for any month that
 		// received a carryover during this same run.
-		var incTotal, expTotal int64
-		if err := dbTx.QueryRow(ctx, `SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=$1`, periodID).Scan(&incTotal); err != nil {
-			return nil, fmt.Errorf("month %d: compute income total: %w", monthNum, err)
-		}
-		if err := dbTx.QueryRow(ctx, `SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=$1`, periodID).Scan(&expTotal); err != nil {
-			return nil, fmt.Errorf("month %d: compute expense total: %w", monthNum, err)
+		incTotal, expTotal, wdTotal, err := ledger.PeriodTotals(ctx, dbTx, periodID)
+		if err != nil {
+			return nil, fmt.Errorf("month %d: compute period totals: %w", monthNum, err)
 		}
 
 		mr := MonthReport{
 			Month:             monthNum,
 			IncomeTotalCents:  incTotal,
 			ExpenseTotalCents: expTotal,
-			SurplusCents:      incTotal - expTotal,
+			WithdrawalCents:   wdTotal,
+			SurplusCents:      domain.ComputeSurplus(incTotal, expTotal, wdTotal),
 		}
 
 		if opts.CloseThrough >= monthNum {
@@ -675,11 +674,11 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 			Message: fmt.Sprintf("cannot close: pot splits must total 100%% (%v)", err)}
 	}
 
-	incTotal, expTotal, err := ledger.PeriodTotals(ctx, dbTx, periodID)
+	incTotal, expTotal, wdTotal, err := ledger.PeriodTotals(ctx, dbTx, periodID)
 	if err != nil {
 		return false, err
 	}
-	surplus := incTotal - expTotal
+	surplus := domain.ComputeSurplus(incTotal, expTotal, wdTotal)
 
 	allocs := domain.LargestRemainderSplit(surplus, inputs)
 	lastDay := time.Date(year, time.Month(month+1), 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")

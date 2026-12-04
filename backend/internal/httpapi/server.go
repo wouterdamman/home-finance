@@ -192,6 +192,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Post("/pots/{id}/entries", s.handleCreatePotEntry)
 			r.Patch("/pot-entries/{id}", s.handleUpdatePotEntry)
 			r.Delete("/pot-entries/{id}", s.handleDeletePotEntry)
+			r.Post("/periods/{id}/savings-withdrawals", s.handleCreateSavingsWithdrawal)
 
 			// Kids savings
 			r.Get("/kids/balances", s.handleGetKidBalances)

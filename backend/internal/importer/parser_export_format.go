@@ -133,8 +133,13 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 		// Anchored on the exact strings the export writes: a prefix match ends
 		// the section on a real category named "Totaal onderhoud" too, silently
 		// discarding every row after it.
+		// The savings-withdrawal section is not imported (it is booked into the
+		// pot ledger, not the month's rows); its title ends the expense section
+		// explicitly so its rows can never be read as budget lines.
 		case "totaal inkomsten", "total income",
 			"totaal uitgaven", "total expenses",
+			"opnames spaargeld", "savings withdrawals",
+			"totaal opnames", "total withdrawals",
 			"surplus":
 			mode, expectHeader = modeNone, false
 			continue

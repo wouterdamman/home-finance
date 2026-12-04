@@ -12,10 +12,18 @@ var (
 	ErrNextPeriodClosed      = errors.New("next_period_closed")
 )
 
-// ComputeSurplus returns income minus expenses.
-func ComputeSurplus(incomeCents, expenseCents int64) int64 {
-	return incomeCents - expenseCents
+// ComputeSurplus returns a period's surplus: income minus expenses plus the
+// savings withdrawals booked into the period. Withdrawals are passed positive.
+func ComputeSurplus(incomeCents, expenseCents, withdrawalCents int64) int64 {
+	return incomeCents - expenseCents + withdrawalCents
 }
+
+// BookedWithdrawalCentsSQL is the positive sum of savings withdrawals booked into
+// a period. It only counts entry_type='withdrawal' rows: allocation and
+// carryover_out rows also carry period_id, and must not be counted here.
+// Expects pot_ledger aliased as "pl", already restricted to the period(s) via
+// pl.period_id. pot_ledger stores withdrawals negative, hence the negation.
+const BookedWithdrawalCentsSQL = "COALESCE(-SUM(pl.amount_cents) FILTER (WHERE pl.entry_type='withdrawal'),0)"
 
 // EffectiveIncomeCentsSQL and EffectiveExpenseCentsSQL are the correlated-subquery
 // snippets for a period's effective income/expense total. Itemized income sources

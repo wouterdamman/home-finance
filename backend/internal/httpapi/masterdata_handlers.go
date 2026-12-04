@@ -815,12 +815,19 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 		RunningBalance int64   `json:"runningBalance"`
 		Description    string  `json:"description"`
 		EntryDate      *string `json:"entryDate,omitempty"`
+		// BookedPeriod is the month a savings withdrawal is booked into; null for
+		// every other entry, including allocation and carryover_out rows, which
+		// also carry a period_id.
+		BookedPeriod *bookedPeriodRef `json:"bookedPeriod"`
 	}
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, period_id, source_period_id, entry_type, amount_cents,
-		  SUM(amount_cents) OVER (ORDER BY entry_date,id ROWS UNBOUNDED PRECEDING) AS running_balance,
-		  description, entry_date
-		FROM pot_ledger WHERE pot_id=$1 ORDER BY entry_date,id`, potID)
+		SELECT pl.id, pl.period_id, pl.source_period_id, pl.entry_type, pl.amount_cents,
+		  SUM(pl.amount_cents) OVER (ORDER BY pl.entry_date,pl.id ROWS UNBOUNDED PRECEDING) AS running_balance,
+		  pl.description, pl.entry_date,
+		  bp.id, bp.year, bp.month, bp.status
+		FROM pot_ledger pl
+		LEFT JOIN periods bp ON bp.id = pl.period_id AND pl.entry_type = 'withdrawal'
+		WHERE pl.pot_id=$1 ORDER BY pl.entry_date,pl.id`, potID)
 	if err != nil {
 		dbError(w, "getPotLedger", err)
 		return
@@ -830,13 +837,20 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var ed *time.Time
-		if err := rows.Scan(&ro.ID, &ro.PeriodID, &ro.SourcePeriodID, &ro.EntryType, &ro.AmountCents, &ro.RunningBalance, &ro.Description, &ed); err != nil {
+		var bpID *int64
+		var bpYear, bpMonth *int
+		var bpStatus *string
+		if err := rows.Scan(&ro.ID, &ro.PeriodID, &ro.SourcePeriodID, &ro.EntryType, &ro.AmountCents, &ro.RunningBalance, &ro.Description, &ed,
+			&bpID, &bpYear, &bpMonth, &bpStatus); err != nil {
 			dbError(w, "getPotLedger.scan", err)
 			return
 		}
 		if ed != nil {
 			ds := ed.Format("2006-01-02")
 			ro.EntryDate = &ds
+		}
+		if bpID != nil {
+			ro.BookedPeriod = &bookedPeriodRef{ID: *bpID, Year: *bpYear, Month: *bpMonth, Status: *bpStatus}
 		}
 		out = append(out, ro)
 	}
@@ -845,6 +859,14 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// bookedPeriodRef identifies the period a savings withdrawal is booked into.
+type bookedPeriodRef struct {
+	ID     int64  `json:"id"`
+	Year   int    `json:"year"`
+	Month  int    `json:"month"`
+	Status string `json:"status"`
 }
 
 func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
@@ -858,6 +880,7 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		EntryDate   *string `json:"entryDate"`
+		PeriodID    *int64  `json:"periodId"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -869,28 +892,93 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "bad_request", "invalid entry_type")
 		return
 	}
-	if body.EntryType == "withdrawal" && body.AmountCents > 0 {
-		body.AmountCents = -body.AmountCents
+	s.insertPotEntry(w, r, potID, body.EntryType, body.AmountCents, body.Description, body.EntryDate, body.PeriodID)
+}
+
+// handleCreateSavingsWithdrawal books a savings withdrawal into a period. Its
+// amount counts toward that month's surplus (see domain.ComputeSurplus).
+func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Request) {
+	periodID, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
 	}
-	if err := validateSignedAmountCents(body.AmountCents); err != nil {
+	var body struct {
+		PotID       int64   `json:"potId"`
+		AmountCents int64   `json:"amountCents"`
+		Description string  `json:"description"`
+		EntryDate   *string `json:"entryDate"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	if body.PotID <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "potId is required")
+		return
+	}
+	if body.AmountCents <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "amountCents must be positive")
+		return
+	}
+	if body.EntryDate == nil || *body.EntryDate == "" {
+		Error(w, http.StatusBadRequest, "bad_request", "entryDate is required")
+		return
+	}
+	s.insertPotEntry(w, r, body.PotID, "withdrawal", -body.AmountCents, body.Description, body.EntryDate, &periodID)
+}
+
+// insertPotEntry writes one pot_ledger row and answers 201, or writes the error
+// response and returns. amountCents is signed as stored (withdrawals negative).
+// periodID books the row into a period; that is only allowed for withdrawals,
+// into a writable period and year, and never into the carryover or an archived pot.
+func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID int64, entryType string, amountCents int64, description string, entryDate *string, periodID *int64) {
+	ctx := r.Context()
+	if entryType == "withdrawal" && amountCents > 0 {
+		amountCents = -amountCents
+	}
+	if err := validateSignedAmountCents(amountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 	// Pot entries carry their own entry_date and have no period linkage, so
 	// the locked-year guard has to be applied against that date directly.
-	year, ok := entryYear(body.EntryDate)
+	year, ok := entryYear(entryDate)
 	if !ok {
 		Error(w, http.StatusBadRequest, "bad_request", "entryDate must be YYYY-MM-DD")
 		return
 	}
-	if !isYearWritable(r.Context(), s.pool, w, year) {
+	if periodID != nil {
+		if entryType != "withdrawal" {
+			Error(w, http.StatusBadRequest, "bad_request", "periodId is only allowed for withdrawals")
+			return
+		}
+		if !isPeriodWritable(ctx, s.pool, w, *periodID) {
+			return
+		}
+		var kind string
+		var archived bool
+		if err := s.pool.QueryRow(ctx, `SELECT kind, archived_at IS NOT NULL FROM pots WHERE id=$1`, potID).Scan(&kind, &archived); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				Error(w, http.StatusNotFound, "not_found", "pot not found")
+				return
+			}
+			dbError(w, "createPotEntry pot", err)
+			return
+		}
+		if kind == "carryover" || archived {
+			Error(w, http.StatusConflict, "invalid_pot", "savings withdrawals need an active, non-carryover pot")
+			return
+		}
+	}
+	if !isYearWritable(ctx, s.pool, w, year) {
 		return
 	}
 	var id int64
 	var storedDate time.Time
-	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,$2,$3,$4,COALESCE($5,CURRENT_DATE)) RETURNING id, entry_date`,
-		potID, body.EntryType, body.AmountCents, body.Description, body.EntryDate).Scan(&id, &storedDate); err != nil {
+	if err := s.pool.QueryRow(ctx,
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date,period_id) VALUES ($1,$2,$3,$4,COALESCE($5,CURRENT_DATE),$6) RETURNING id, entry_date`,
+		potID, entryType, amountCents, description, entryDate, periodID).Scan(&id, &storedDate); err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation {
 			Error(w, http.StatusNotFound, "not_found", "pot not found")
@@ -899,8 +987,8 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 		mapDBError(w, "createPotEntry", err)
 		return
 	}
-	s.auditLog(r.Context(), "pot.entry", "pot", potID, map[string]any{"entryType": body.EntryType, "amountCents": body.AmountCents, "description": body.Description})
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "potId": potID, "entryType": body.EntryType, "amountCents": body.AmountCents, "description": body.Description, "entryDate": storedDate.Format("2006-01-02")})
+	s.auditLog(ctx, "pot.entry", "pot", potID, map[string]any{"entryType": entryType, "amountCents": amountCents, "description": description, "periodId": periodID})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "potId": potID, "entryType": entryType, "amountCents": amountCents, "description": description, "entryDate": storedDate.Format("2006-01-02"), "periodId": periodID})
 }
 
 func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
@@ -919,7 +1007,8 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 	var potID int64
 	var entryType string
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate); err != nil {
+	var periodID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
@@ -930,6 +1019,9 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 	switch entryType {
 	case "allocation", "carryover_out":
 		Error(w, http.StatusBadRequest, "bad_request", "cannot edit an automatically generated entry")
+		return
+	}
+	if periodID != nil && !isPeriodWritable(r.Context(), s.pool, w, *periodID) {
 		return
 	}
 	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
@@ -965,7 +1057,8 @@ func (s *Server) handleDeletePotEntry(w http.ResponseWriter, r *http.Request) {
 	var potID int64
 	var entryType string
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate); err != nil {
+	var periodID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
@@ -976,6 +1069,9 @@ func (s *Server) handleDeletePotEntry(w http.ResponseWriter, r *http.Request) {
 	switch entryType {
 	case "allocation", "carryover_out":
 		Error(w, http.StatusBadRequest, "bad_request", "cannot delete an automatically generated entry")
+		return
+	}
+	if periodID != nil && !isPeriodWritable(r.Context(), s.pool, w, *periodID) {
 		return
 	}
 	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {

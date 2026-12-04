@@ -54,7 +54,7 @@ See `README.md` for full stack details.
 
 ## Architecture decisions (do not revisit)
 
-- Surplus calculation: `incomeTotalCents - expenseTotalCents` (transactions sum used when `tracks_transactions=true`)
+- Surplus calculation: `incomeTotalCents - expenseTotalCents + withdrawalsCents` (booked savings withdrawals: pot_ledger withdrawal rows with `period_id` set; `domain.BookedWithdrawalCentsSQL`). Changed deliberately in 2026-12. Transactions sum used when `tracks_transactions=true`.
 - Close algorithm: single DB transaction — totals → allocation ledger rows (largest-remainder) → carryover entry in next period → status=closed
 - Reopen: delete ledger rows with `source_period_id=N`, delete carryover income entry in N+1, status=open. Blocked if N+1 is already closed.
 - Pot `kind='carryover'`: max 1 active (partial unique index). Close writes negative `carryover_out` + income_entry in next period.

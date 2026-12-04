@@ -2278,13 +2278,58 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked."
+          description: "`year_locked`: the entry's calendar year is locked. `period_closed` or `invalid_pot`: with periodId, the period is closed, or the pot is the carryover pot or archived."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "413":
           $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          description: Server/DB error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/periods/{id}/savings-withdrawals:
+    post:
+      operationId: createSavingsWithdrawal
+      tags: [Periods]
+      summary: Books a savings withdrawal into a period. The amount is stored as a negative pot ledger withdrawal linked to the period and counts toward that month's surplus. Not admin-only, like pot entries.
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSavingsWithdrawalRequest"
+      responses:
+        "201":
+          description: Withdrawal booked; same shape as POST /api/pots/{id}/entries with periodId set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PotEntryCreated"
+        "400":
+          description: Invalid id, potId or amountCents not positive, or entryDate missing or not YYYY-MM-DD.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Period or pot not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`period_closed`: the period is closed. `year_locked`: the period's year or the entry's year is locked. `invalid_pot`: the pot is the carryover pot or is archived."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Server/DB error.
           content:
@@ -3894,10 +3939,14 @@ components:
           type: integer
           format: int64
           description: Effective expenses in cents. Tracked budget lines count as the sum of their transactions, child categories rolled up into the parent.
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
-          description: incomeCents minus expenseCents. Negative when overspent.
+          description: incomeCents minus expenseCents plus withdrawalsCents. Negative when overspent.
         generatedAt:
           type: string
           format: date-time
@@ -3927,10 +3976,14 @@ components:
           type: integer
           format: int64
           description: Effective expenses in cents over all periods of the year.
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
-          description: incomeCents minus expenseCents. Negative when overspent.
+          description: incomeCents minus expenseCents plus withdrawalsCents. Negative when overspent.
         averageMonthlySurplusCents:
           type: integer
           format: int64
@@ -4232,6 +4285,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -4286,6 +4343,15 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsTotalCents:
+          type: integer
+          format: int64
+          description: Sum of savingsWithdrawals.
+        savingsWithdrawals:
+          type: array
+          description: Pot withdrawals booked into this period, oldest first. amountCents is positive.
+          items:
+            $ref: "#/components/schemas/SavingsWithdrawal"
         surplusCents:
           type: integer
           format: int64
@@ -4864,7 +4930,62 @@ components:
         entryDate:
           type: [string, "null"]
           format: date
+        bookedPeriod:
+          description: For a savings withdrawal booked into a period, that period. Null for every other entry, including allocation and carryover_out rows that also carry a periodId.
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+              format: int64
+            year:
+              type: integer
+            month:
+              type: integer
+            status:
+              type: string
+              enum: [open, closed]
+          required: [id, year, month, status]
       required: [id, entryType, amountCents, description]
+
+    SavingsWithdrawal:
+      type: object
+      description: A pot withdrawal booked into a period. amountCents is positive (the ledger stores it negative).
+      properties:
+        id:
+          type: integer
+          format: int64
+        potId:
+          type: integer
+          format: int64
+        potName:
+          type: string
+        amountCents:
+          type: integer
+          format: int64
+        description:
+          type: string
+        entryDate:
+          type: string
+          format: date
+      required: [id, potId, potName, amountCents, description, entryDate]
+
+    CreateSavingsWithdrawalRequest:
+      type: object
+      properties:
+        potId:
+          type: integer
+          format: int64
+        amountCents:
+          type: integer
+          format: int64
+          description: Positive amount to withdraw.
+        description:
+          type: string
+        entryDate:
+          type: string
+          format: date
+          description: Required. The date the money left the pot; the booking month is the period in the path.
+      required: [potId, amountCents, entryDate]
 
     CreatePotEntryRequest:
       type: object
@@ -4881,6 +5002,10 @@ components:
         entryDate:
           type: [string, "null"]
           format: date
+        periodId:
+          type: [integer, "null"]
+          format: int64
+          description: Books the entry into this period. Only allowed with entryType=withdrawal; the period must be open and its year unlocked, and the pot must be active and not the carryover pot (`invalid_pot`, 409). A booked withdrawal counts toward that month's surplus.
       required: [entryType, amountCents]
 
     TrendsYearTotal:
@@ -4894,6 +5019,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -4912,6 +5041,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -5081,6 +5214,10 @@ components:
         yearExpenseTotalCents:
           type: integer
           format: int64
+        yearWithdrawalsTotalCents:
+          type: integer
+          format: int64
+          description: Booked savings withdrawals summed over the year.
         yearSurplusCents:
           type: integer
           format: int64
@@ -5127,6 +5264,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -5271,6 +5412,10 @@ components:
           type: string
           format: date
           description: The date actually stored - the submitted value, or today when it was omitted.
+        periodId:
+          type: [integer, "null"]
+          format: int64
+          description: The period a withdrawal was booked into, else null.
       required: [id, potId, entryType, amountCents, description, entryDate]
 
     PotEntryUpdated:
@@ -5551,6 +5696,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the month, counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
