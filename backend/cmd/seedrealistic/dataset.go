@@ -1,0 +1,331 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"math"
+	"time"
+)
+
+//go:embed dataset.json
+var datasetJSON []byte
+
+const dateLayout = "2006-01-02"
+
+type Dataset struct {
+	Kids          []KidSpec       `json:"kids"`
+	Pots          []PotSpec       `json:"pots"`
+	Categories    []MasterSpec    `json:"categories"`
+	IncomeSources []MasterSpec    `json:"incomeSources"`
+	Years         []YearSpec      `json:"years"`
+	PotLedger     []PotLedgerSpec `json:"potLedger"`
+	KidLedger     []KidLedgerSpec `json:"kidLedger"`
+}
+
+type KidSpec struct {
+	Name                 string  `json:"name"`
+	SortOrder            int     `json:"sortOrder"`
+	ReportedBalanceCents *int64  `json:"reportedBalanceCents"`
+	ReportedBalanceDate  *string `json:"reportedBalanceDate"`
+}
+
+type PotSpec struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	SortOrder int    `json:"sortOrder"`
+}
+
+// MasterSpec describes a category or an income source; both tables carry the
+// same flags.
+type MasterSpec struct {
+	Name               string   `json:"name"`
+	IsItemized         bool     `json:"isItemized"`
+	IncludeInTemplate  bool     `json:"includeInTemplate"`
+	AutofillActual     bool     `json:"autofillActual"`
+	DefaultAmountCents int64    `json:"defaultAmountCents"`
+	SortOrder          int      `json:"sortOrder"`
+	Archived           bool     `json:"archived"`
+	Presets            []string `json:"presets"`
+}
+
+type YearSpec struct {
+	Year         int         `json:"year"`
+	CloseThrough int         `json:"closeThrough"`
+	Months       []MonthSpec `json:"months"`
+}
+
+type MonthSpec struct {
+	Month              int              `json:"month"`
+	Incomes            []IncomeSpec     `json:"incomes"`
+	IncomeTransactions []IncomeTxSpec   `json:"incomeTransactions"`
+	BudgetLines        []BudgetLineSpec `json:"budgetLines"`
+	Transactions       []TxSpec         `json:"transactions"`
+	Splits             []SplitSpec      `json:"splits"`
+}
+
+type IncomeSpec struct {
+	Source      string `json:"source"`
+	AmountCents int64  `json:"amountCents"`
+}
+
+type IncomeTxSpec struct {
+	Source      string `json:"source"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
+}
+
+type BudgetLineSpec struct {
+	Category           string `json:"category"`
+	AmountCents        int64  `json:"amountCents"`
+	TracksTransactions bool   `json:"tracksTransactions"`
+}
+
+type TxSpec struct {
+	Category    string `json:"category"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
+}
+
+type SplitSpec struct {
+	Pot        string  `json:"pot"`
+	Percentage float64 `json:"percentage"`
+}
+
+type PotLedgerSpec struct {
+	Pot         string `json:"pot"`
+	EntryType   string `json:"entryType"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
+}
+
+type KidLedgerSpec struct {
+	Kid         string `json:"kid"`
+	Owner       string `json:"owner"`
+	EntryType   string `json:"entryType"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
+}
+
+func parseDataset(raw []byte) (*Dataset, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var ds Dataset
+	if err := dec.Decode(&ds); err != nil {
+		return nil, fmt.Errorf("decode dataset: %w", err)
+	}
+	return &ds, nil
+}
+
+// Validate returns every structural problem in the dataset. The loader runs it
+// before touching the database, so a bad file never leaves a half-wiped DB.
+func (ds *Dataset) Validate() []string {
+	var p []string
+	add := func(format string, args ...any) { p = append(p, fmt.Sprintf(format, args...)) }
+
+	kidNames := map[string]bool{}
+	for _, k := range ds.Kids {
+		if kidNames[k.Name] {
+			add("kid %q listed twice", k.Name)
+		}
+		kidNames[k.Name] = true
+		if k.ReportedBalanceDate != nil {
+			if _, err := time.Parse(dateLayout, *k.ReportedBalanceDate); err != nil {
+				add("kid %q: reportedBalanceDate %q: %v", k.Name, *k.ReportedBalanceDate, err)
+			}
+		}
+	}
+
+	potKinds := map[string]string{}
+	carryovers := 0
+	for _, pot := range ds.Pots {
+		if _, dup := potKinds[pot.Name]; dup {
+			add("pot %q listed twice", pot.Name)
+		}
+		switch pot.Kind {
+		case "normal":
+		case "carryover":
+			carryovers++
+		default:
+			add("pot %q: unknown kind %q", pot.Name, pot.Kind)
+		}
+		potKinds[pot.Name] = pot.Kind
+	}
+	if carryovers > 1 {
+		add("more than one carryover pot (%d); the schema allows one", carryovers)
+	}
+
+	categories := map[string]MasterSpec{}
+	for _, c := range ds.Categories {
+		if _, dup := categories[c.Name]; dup {
+			add("category %q listed twice", c.Name)
+		}
+		categories[c.Name] = c
+		seen := map[string]bool{}
+		for _, pr := range c.Presets {
+			if seen[pr] {
+				add("category %q: preset %q listed twice", c.Name, pr)
+			}
+			seen[pr] = true
+		}
+	}
+	sources := map[string]MasterSpec{}
+	for _, s := range ds.IncomeSources {
+		if _, dup := sources[s.Name]; dup {
+			add("income source %q listed twice", s.Name)
+		}
+		sources[s.Name] = s
+		seen := map[string]bool{}
+		for _, pr := range s.Presets {
+			if seen[pr] {
+				add("income source %q: preset %q listed twice", s.Name, pr)
+			}
+			seen[pr] = true
+		}
+	}
+
+	prevYear := 0
+	for _, y := range ds.Years {
+		if y.Year <= prevYear {
+			add("year %d is not after year %d; years must be ascending", y.Year, prevYear)
+		}
+		prevYear = y.Year
+		if y.CloseThrough < 0 || y.CloseThrough > 12 {
+			add("year %d: closeThrough %d outside 0..12", y.Year, y.CloseThrough)
+		}
+		seenMonth := map[int]bool{}
+		for _, m := range y.Months {
+			where := fmt.Sprintf("%d-%02d", y.Year, m.Month)
+			if m.Month < 1 || m.Month > 12 {
+				add("%s: month outside 1..12", where)
+				continue
+			}
+			if seenMonth[m.Month] {
+				add("%s: month listed twice", where)
+			}
+			seenMonth[m.Month] = true
+
+			for _, inc := range m.Incomes {
+				if _, ok := sources[inc.Source]; !ok {
+					add("%s: income references unknown source %q", where, inc.Source)
+				}
+			}
+			for _, itx := range m.IncomeTransactions {
+				src, ok := sources[itx.Source]
+				if !ok {
+					add("%s: income transaction references unknown source %q", where, itx.Source)
+				} else if !src.IsItemized {
+					add("%s: income transaction on %q, which is not isItemized; the importer would flip it", where, itx.Source)
+				}
+				checkDateInYear(&p, where, "income transaction", itx.Date, y.Year)
+			}
+			seenLine := map[string]bool{}
+			for _, bl := range m.BudgetLines {
+				if _, ok := categories[bl.Category]; !ok {
+					add("%s: budget line references unknown category %q", where, bl.Category)
+				}
+				if seenLine[bl.Category] {
+					add("%s: budget line for %q listed twice", where, bl.Category)
+				}
+				seenLine[bl.Category] = true
+			}
+			for _, tx := range m.Transactions {
+				c, ok := categories[tx.Category]
+				if !ok {
+					add("%s: transaction references unknown category %q", where, tx.Category)
+				} else if !c.IsItemized {
+					add("%s: transaction on %q, which is not isItemized; the importer would flip it", where, tx.Category)
+				}
+				checkDateInYear(&p, where, "transaction", tx.Date, y.Year)
+			}
+			if len(m.Splits) == 0 {
+				add("%s: no pot splits", where)
+			}
+			total := 0.0
+			seenPot := map[string]bool{}
+			for _, sp := range m.Splits {
+				if _, ok := potKinds[sp.Pot]; !ok {
+					add("%s: split references unknown pot %q", where, sp.Pot)
+				}
+				if seenPot[sp.Pot] {
+					add("%s: split for pot %q listed twice", where, sp.Pot)
+				}
+				seenPot[sp.Pot] = true
+				if sp.Percentage < 0 || math.IsNaN(sp.Percentage) {
+					add("%s: split %q has invalid percentage %v", where, sp.Pot, sp.Percentage)
+				}
+				total += sp.Percentage
+			}
+			if math.Abs(total-100) > 0.001 {
+				add("%s: splits total %.3f, want 100", where, total)
+			}
+		}
+	}
+
+	for _, pl := range ds.PotLedger {
+		kind, ok := potKinds[pl.Pot]
+		if !ok {
+			add("pot ledger references unknown pot %q", pl.Pot)
+		} else if kind == "carryover" {
+			add("pot ledger row on carryover pot %q; carryover rows come from close", pl.Pot)
+		}
+		checkSignedEntry(&p, "pot ledger "+pl.Pot, pl.EntryType, pl.AmountCents,
+			[]string{"deposit", "withdrawal", "adjustment", "opening_balance"})
+		checkDate(&p, "pot ledger "+pl.Pot, pl.Date)
+	}
+	for _, kl := range ds.KidLedger {
+		if !kidNames[kl.Kid] {
+			add("kid ledger references unknown kid %q", kl.Kid)
+		}
+		if kl.Owner != "ours" && kl.Owner != "theirs" {
+			add("kid ledger %q: owner %q must be ours or theirs", kl.Kid, kl.Owner)
+		}
+		checkSignedEntry(&p, "kid ledger "+kl.Kid, kl.EntryType, kl.AmountCents,
+			[]string{"opening_balance", "deposit", "withdrawal", "adjustment"})
+		checkDate(&p, "kid ledger "+kl.Kid, kl.Date)
+	}
+	return p
+}
+
+func checkDateInYear(p *[]string, where, what, date string, year int) {
+	t, err := time.Parse(dateLayout, date)
+	if err != nil {
+		*p = append(*p, fmt.Sprintf("%s: %s date %q: %v", where, what, date, err))
+		return
+	}
+	if t.Year() != year {
+		*p = append(*p, fmt.Sprintf("%s: %s date %s is not in %d", where, what, date, year))
+	}
+}
+
+func checkDate(p *[]string, where, date string) {
+	if _, err := time.Parse(dateLayout, date); err != nil {
+		*p = append(*p, fmt.Sprintf("%s: date %q: %v", where, date, err))
+	}
+}
+
+// checkSignedEntry enforces the storage sign convention: deposits and opening
+// balances are positive, withdrawals negative, and the entry type is known.
+func checkSignedEntry(p *[]string, where, entryType string, amount int64, allowed []string) {
+	ok := false
+	for _, a := range allowed {
+		if a == entryType {
+			ok = true
+		}
+	}
+	if !ok {
+		*p = append(*p, fmt.Sprintf("%s: entry type %q not allowed here", where, entryType))
+		return
+	}
+	switch {
+	case entryType == "withdrawal" && amount >= 0:
+		*p = append(*p, fmt.Sprintf("%s: withdrawal of %d must be negative", where, amount))
+	case entryType == "deposit" && amount <= 0:
+		*p = append(*p, fmt.Sprintf("%s: deposit of %d must be positive", where, amount))
+	}
+}
