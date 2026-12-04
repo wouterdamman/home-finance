@@ -5,6 +5,7 @@
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
   ],
+  "baseBranchPatterns": ["$default", "/^release\\/.*/"],
   "postUpdateOptions": ["gomodTidy"],
   "schedule": ["before 6am every weekday"],
   "automergeSchedule": ["* * * * 1-5"],
@@ -85,10 +86,16 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/wouterdamman/home-finance"],
       "pinDigests": false
+    },
+    {
+      "description": "release/X.Y.x is the hotfix branch of the live release (see cut-release-branch.yml). Nothing but security fixes may land there, so every ordinary update is switched off on it; the vulnerabilityAlerts block below turns security updates back on, and it is applied after this rule.",
+      "matchBaseBranches": ["/^release\\/.*/"],
+      "enabled": false
     }
   ],
   "vulnerabilityAlerts": {
-    "description": "Security fixes skip the weekday schedule and the three-day wait, get their own branch (not folded into a group) and merge at any time once CI is green; a major still needs a human, because the general automerge rule above excludes it. Always `fix`, so a CVE patch is releasable.",
+    "description": "Security fixes skip the weekday schedule and the three-day wait, get their own branch (not folded into a group) and merge at any time once CI is green; a major still needs a human, because the general automerge rule above excludes it. Always `fix`, so a CVE patch is releasable. Also the only thing Renovate does on the release/X.Y.x hotfix branch, where it opens a second, separate PR for the same fix.",
+    "enabled": true,
     "labels": ["security"],
     "schedule": ["at any time"],
     "automergeSchedule": ["at any time"],
