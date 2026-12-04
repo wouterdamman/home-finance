@@ -160,13 +160,22 @@ func (s *Server) handleGetKidLedger(w http.ResponseWriter, r *http.Request) {
 		RunningTheirsCents int64  `json:"runningTheirsCents"`
 		Description        string `json:"description"`
 		EntryDate          string `json:"entryDate"`
+		// TransactionID is set on a deposit booked from a paid transaction; such
+		// rows cannot be edited here, and Link points at that transaction's month and tab.
+		TransactionID *int64      `json:"transactionId"`
+		Link          *ledgerLink `json:"link"`
 	}
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, kid_id, owner, entry_type, amount_cents,
-		  SUM(amount_cents) FILTER (WHERE owner = 'ours') OVER (ORDER BY entry_date, id ROWS UNBOUNDED PRECEDING) AS running_ours,
-		  SUM(amount_cents) FILTER (WHERE owner = 'theirs') OVER (ORDER BY entry_date, id ROWS UNBOUNDED PRECEDING) AS running_theirs,
-		  description, entry_date
-		FROM kid_savings_ledger WHERE kid_id=$1 ORDER BY entry_date, id`, kidID)
+		SELECT l.id, l.kid_id, l.owner, l.entry_type, l.amount_cents,
+		  SUM(l.amount_cents) FILTER (WHERE l.owner = 'ours') OVER (ORDER BY l.entry_date, l.id ROWS UNBOUNDED PRECEDING) AS running_ours,
+		  SUM(l.amount_cents) FILTER (WHERE l.owner = 'theirs') OVER (ORDER BY l.entry_date, l.id ROWS UNBOUNDED PRECEDING) AS running_theirs,
+		  l.description, l.entry_date,
+		  l.transaction_id, lp.year, lp.month, COALESCE(lc.parent_id, lc.id)
+		FROM kid_savings_ledger l
+		LEFT JOIN transactions lt ON lt.id = l.transaction_id
+		LEFT JOIN periods lp ON lp.id = lt.period_id
+		LEFT JOIN categories lc ON lc.id = lt.category_id
+		WHERE l.kid_id=$1 ORDER BY l.entry_date, l.id`, kidID)
 	if err != nil {
 		dbError(w, "getKidLedger", err)
 		return
@@ -177,10 +186,14 @@ func (s *Server) handleGetKidLedger(w http.ResponseWriter, r *http.Request) {
 		var ro row
 		var ed time.Time
 		var runOurs, runTheirs *int64
-		if err := rows.Scan(&ro.ID, &ro.KidID, &ro.Owner, &ro.EntryType, &ro.AmountCents, &runOurs, &runTheirs, &ro.Description, &ed); err != nil {
+		var linkYear, linkMonth *int
+		var linkCategory *int64
+		if err := rows.Scan(&ro.ID, &ro.KidID, &ro.Owner, &ro.EntryType, &ro.AmountCents, &runOurs, &runTheirs, &ro.Description, &ed,
+			&ro.TransactionID, &linkYear, &linkMonth, &linkCategory); err != nil {
 			dbError(w, "getKidLedger.scan", err)
 			return
 		}
+		ro.Link = newLedgerLink(linkYear, linkMonth, linkCategory)
 		if runOurs != nil {
 			ro.RunningOursCents = *runOurs
 		}
@@ -272,12 +285,17 @@ func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	var kidID int64
 	var entryType string
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_type, entry_date FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryType, &entryDate); err != nil {
+	var transactionID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_type, entry_date, transaction_id FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryType, &entryDate, &transactionID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
 		}
 		dbError(w, "updateKidLedgerEntry.lookup", err)
+		return
+	}
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; edit the transaction instead")
 		return
 	}
 	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
@@ -318,12 +336,17 @@ func (s *Server) handleDeleteKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	}
 	var kidID int64
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_date FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryDate); err != nil {
+	var transactionID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_date, transaction_id FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryDate, &transactionID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
 		}
 		dbError(w, "deleteKidLedgerEntry.lookup", err)
+		return
+	}
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; delete the transaction or mark it expected instead")
 		return
 	}
 	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {

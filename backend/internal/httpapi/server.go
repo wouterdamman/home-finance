@@ -164,6 +164,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Get("/categories/{id}/transaction-descriptions", s.handleListCategoryTransactionDescriptions)
 			r.Get("/categories/{id}/description-presets", s.handleListCategoryDescriptionPresets)
 			r.With(requireAdmin).Post("/categories/{id}/description-presets", s.handleCreateCategoryDescriptionPreset)
+			r.With(requireAdmin).Put("/category-description-presets/{id}", s.handleUpdateCategoryDescriptionPreset)
 			r.With(requireAdmin).Delete("/category-description-presets/{id}", s.handleDeleteCategoryDescriptionPreset)
 
 			// Category aliases (import Details-table header -> parent category)

@@ -970,7 +970,7 @@ paths:
     post:
       operationId: createTransaction
       tags: [Transactions]
-      summary: Adds a transaction to a period (status defaults to paid). Fails if the period is closed or its year is locked.
+      summary: Adds a transaction to a period (status defaults to paid). Fails if the period is closed or its year is locked. A destination must be a usable pot or kid (`invalid_destination`, 400).
       parameters:
         - $ref: "#/components/parameters/PeriodId"
       requestBody:
@@ -1220,7 +1220,7 @@ paths:
     post:
       operationId: markTransactionPaid
       tags: [Transactions]
-      summary: Settles an expected transaction as paid, setting its date and optionally its amount. Locks the row against PUT until marked expected again.
+      summary: Settles an expected transaction as paid, setting its date and optionally its amount. Locks the row against PUT until marked expected again. A destination books its deposit into the pot or kid ledger here.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -1249,7 +1249,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed, year locked, or already paid (`already_paid`).
+          description: Period closed, year locked, or already paid (`already_paid`). `destination_invalid` when the linked pot or kid can no longer take the deposit (archived, or a carryover pot); the transaction stays expected.
           content:
             application/json:
               schema:
@@ -1667,6 +1667,47 @@ paths:
           $ref: "#/components/responses/ServerError"
 
   /api/category-description-presets/{id}:
+    put:
+      operationId: updateCategoryDescriptionPreset
+      tags: [Categories]
+      summary: Replaces a category description preset's text, sort order and target. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryDescriptionPresetRequest"
+      responses:
+        "200":
+          description: Preset updated, with its target.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DescriptionPreset"
+        "400":
+          description: Invalid id or body, or an invalid target (`invalid_destination`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Preset not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Another preset of this category already has that description (`conflict`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
     delete:
       operationId: deleteCategoryDescriptionPreset
       tags: [Categories]
@@ -4619,7 +4660,61 @@ components:
         status:
           type: string
           enum: [expected, paid]
+        destination:
+          description: Where the transaction's money goes (with names). Null when none.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestinationView"
+            - type: "null"
+        linkedEntryId:
+          description: Id of the pot or kid ledger row this paid transaction booked, or null.
+          type: [integer, "null"]
+          format: int64
       required: [id, periodId, categoryId, amountCents, description, status]
+
+    SavingsDestination:
+      type: object
+      description: Destination for a transaction or a category/preset target. Give exactly one of potId (a normal, unarchived pot) or kidId with owner.
+      properties:
+        potId:
+          type: integer
+          format: int64
+        kidId:
+          type: integer
+          format: int64
+        owner:
+          type: string
+          enum: [ours, theirs]
+
+    SavingsDestinationView:
+      type: object
+      description: A destination with display names, as returned on transactions.
+      properties:
+        potId:
+          type: integer
+          format: int64
+        potName:
+          type: string
+        kidId:
+          type: integer
+          format: int64
+        kidName:
+          type: string
+        owner:
+          type: string
+          enum: [ours, theirs]
+
+    LedgerLink:
+      type: object
+      description: The transaction behind a linked ledger row. Shows in month (year, month) on the category tab categoryId (the parent category for a child).
+      properties:
+        year:
+          type: integer
+        month:
+          type: integer
+        categoryId:
+          type: integer
+          format: int64
+      required: [year, month, categoryId]
 
     CreateTransactionRequest:
       type: object
@@ -4638,7 +4733,12 @@ components:
         status:
           type: string
           enum: [expected, paid]
-          description: Defaults to paid.
+          description: Defaults to paid. A paid transaction with a destination requires txDate.
+        destination:
+          description: Where the paid amount is booked. Null when none. Only paid transactions with a destination have a linked ledger row.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [categoryId, amountCents]
 
     UpdateTransactionRequest:
@@ -4652,6 +4752,11 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        destination:
+          description: Omit to keep the current destination; null clears it. Only expected transactions can be edited.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [amountCents]
 
     PotSplit:
@@ -4694,6 +4799,10 @@ components:
     Category:
       type: object
       properties:
+        savingsPotId:
+          description: Pot that this itemized category's paid transactions deposit into by default. Null when none. Only valid on itemized categories.
+          type: [integer, "null"]
+          format: int64
         id:
           type: integer
           format: int64
@@ -4735,6 +4844,10 @@ components:
         parentId:
           type: [integer, "null"]
           format: int64
+        savingsPotId:
+          description: Savings pot for paid transactions in this itemized category. Requires isItemized; a carryover or archived pot is refused (`invalid_savings_pot`). Omitted means null (PUT replaces the whole row).
+          type: [integer, "null"]
+          format: int64
       required: [name]
 
     UpdateCategoryRequest:
@@ -4751,6 +4864,10 @@ components:
           type: boolean
           default: true
         parentId:
+          type: [integer, "null"]
+          format: int64
+        savingsPotId:
+          description: Savings pot for paid transactions in this itemized category. Requires isItemized; a carryover or archived pot is refused (`invalid_savings_pot`). Omitted means null (PUT replaces the whole row).
           type: [integer, "null"]
           format: int64
       required: [name]
@@ -4930,6 +5047,15 @@ components:
         entryDate:
           type: [string, "null"]
           format: date
+        transactionId:
+          description: Set on a deposit booked from a paid transaction. Such rows cannot be edited or deleted here.
+          type: [integer, "null"]
+          format: int64
+        link:
+          description: For a transaction-linked deposit, the transaction's month and category tab. Null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/LedgerLink"
+            - type: "null"
         bookedPeriod:
           description: For a savings withdrawal booked into a period, that period. Null for every other entry, including allocation and carryover_out rows that also carry a periodId.
           type: [object, "null"]
@@ -5364,6 +5490,11 @@ components:
           type: string
         sortOrder:
           type: integer
+        target:
+          description: Destination a transaction with this description is linked to, or null.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [id, description, sortOrder]
 
     TransactionDescriptionUsage:
@@ -5388,6 +5519,26 @@ components:
           description: Trimmed server-side; must not be empty.
         sortOrder:
           type: integer
+        target:
+          description: Optional destination for transactions with this description (category presets only).
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
+      required: [description]
+
+    UpdateCategoryDescriptionPresetRequest:
+      type: object
+      properties:
+        description:
+          type: string
+          description: Trimmed server-side; must not be empty. 409 if another preset of the category has it.
+        sortOrder:
+          type: integer
+        target:
+          description: Replaces the preset's target; null clears it.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [description]
 
     PotEntryCreated:
@@ -5530,6 +5681,15 @@ components:
       type: object
       description: Row from GET /api/kids/{id}/ledger.
       properties:
+        transactionId:
+          description: Set on a deposit booked from a paid transaction. Such rows cannot be edited or deleted here.
+          type: [integer, "null"]
+          format: int64
+        link:
+          description: For a transaction-linked deposit, the transaction's month and category tab. Null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/LedgerLink"
+            - type: "null"
         id:
           type: integer
           format: int64

@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/wouterdamman/home-finance/internal/ledger"
 )
 
 const (
@@ -92,8 +94,9 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 		ArchivedAt         *string `json:"archivedAt,omitempty"`
 		ParentID           *int64  `json:"parentId,omitempty"`
 		AutofillActual     bool    `json:"autofillActual"`
+		SavingsPotID       *int64  `json:"savingsPotId"`
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual FROM categories ORDER BY sort_order,id`)
+	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual,savings_pot_id FROM categories ORDER BY sort_order,id`)
 	if err != nil {
 		dbError(w, "listCategories", err)
 		return
@@ -103,7 +106,7 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var aa *time.Time
-		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual); err != nil {
+		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual, &ro.SavingsPotID); err != nil {
 			dbError(w, "listCategories.scan", err)
 			return
 		}
@@ -219,6 +222,28 @@ func (s *Server) checkNoCoexistingBudgetLines(ctx context.Context, w http.Respon
 	return true
 }
 
+// validateSavingsPot checks a category's savings pot: only itemized categories
+// can route their transactions into a pot, and the pot must take deposits.
+// It writes its own error response and reports whether the caller may proceed.
+func (s *Server) validateSavingsPot(ctx context.Context, w http.ResponseWriter, isItemized bool, potID *int64) bool {
+	if potID == nil {
+		return true
+	}
+	if !isItemized {
+		Error(w, http.StatusBadRequest, "bad_request", "a savings pot can only be set on an itemized category")
+		return false
+	}
+	if err := ledger.ValidateDestination(ctx, s.pool, &ledger.Destination{PotID: potID}); err != nil {
+		if ledger.IsDestinationError(err) {
+			Error(w, http.StatusBadRequest, "invalid_savings_pot", err.Error())
+			return false
+		}
+		dbError(w, "validateSavingsPot", err)
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name               string `json:"name"`
@@ -228,6 +253,7 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		SortOrder          int    `json:"sortOrder"`
 		ParentID           *int64 `json:"parentId"`
 		AutofillActual     bool   `json:"autofillActual"`
+		SavingsPotID       *int64 `json:"savingsPotId"`
 	}
 	body.IncludeInTemplate = true
 	if err := DecodeJSON(r, &body); err != nil {
@@ -236,6 +262,9 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	name, ok := requireName(w, body.Name)
 	if !ok {
+		return
+	}
+	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID) {
 		return
 	}
 	// default_amount_cents is copied verbatim into budget_lines.amount_cents
@@ -250,12 +279,12 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO categories (name,default_amount_cents,is_itemized,include_in_template,sort_order,parent_id,autofill_actual) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.SortOrder, body.ParentID, body.AutofillActual).Scan(&id); err != nil {
+		`INSERT INTO categories (name,default_amount_cents,is_itemized,include_in_template,sort_order,parent_id,autofill_actual,savings_pot_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.SortOrder, body.ParentID, body.AutofillActual, body.SavingsPotID).Scan(&id); err != nil {
 		mapDBError(w, "createCategory", err)
 		return
 	}
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate, "sortOrder": body.SortOrder, "parentId": body.ParentID, "autofillActual": body.AutofillActual})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate, "sortOrder": body.SortOrder, "parentId": body.ParentID, "autofillActual": body.AutofillActual, "savingsPotId": body.SavingsPotID})
 }
 
 func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
@@ -271,6 +300,7 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		IncludeInTemplate  bool   `json:"includeInTemplate"`
 		ParentID           *int64 `json:"parentId"`
 		AutofillActual     bool   `json:"autofillActual"`
+		SavingsPotID       *int64 `json:"savingsPotId"`
 	}
 	body.IncludeInTemplate = true
 	if err := DecodeJSON(r, &body); err != nil {
@@ -288,7 +318,10 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	if !s.validateCategoryParent(r.Context(), w, &id, body.ParentID) {
 		return
 	}
-	tag, err := s.pool.Exec(r.Context(), `UPDATE categories SET name=$2,default_amount_cents=$3,is_itemized=$4,include_in_template=$5,parent_id=$6,autofill_actual=$7 WHERE id=$1`, id, name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.ParentID, body.AutofillActual)
+	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID) {
+		return
+	}
+	tag, err := s.pool.Exec(r.Context(), `UPDATE categories SET name=$2,default_amount_cents=$3,is_itemized=$4,include_in_template=$5,parent_id=$6,autofill_actual=$7,savings_pot_id=$8 WHERE id=$1`, id, name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.ParentID, body.AutofillActual, body.SavingsPotID)
 	if err != nil {
 		mapDBError(w, "updateCategory", err)
 		return
@@ -297,7 +330,7 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, "not_found", "category not found")
 		return
 	}
-	s.auditLog(r.Context(), "category.update", "category", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "parentId": body.ParentID})
+	s.auditLog(r.Context(), "category.update", "category", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "parentId": body.ParentID, "savingsPotId": body.SavingsPotID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -819,14 +852,22 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 		// every other entry, including allocation and carryover_out rows, which
 		// also carry a period_id.
 		BookedPeriod *bookedPeriodRef `json:"bookedPeriod"`
+		// TransactionID is set on a deposit booked from a paid transaction; such
+		// rows cannot be edited here, and Link points at that transaction's month and tab.
+		TransactionID *int64      `json:"transactionId"`
+		Link          *ledgerLink `json:"link"`
 	}
 	rows, err := s.pool.Query(r.Context(), `
 		SELECT pl.id, pl.period_id, pl.source_period_id, pl.entry_type, pl.amount_cents,
 		  SUM(pl.amount_cents) OVER (ORDER BY pl.entry_date,pl.id ROWS UNBOUNDED PRECEDING) AS running_balance,
 		  pl.description, pl.entry_date,
-		  bp.id, bp.year, bp.month, bp.status
+		  bp.id, bp.year, bp.month, bp.status,
+		  pl.transaction_id, lp.year, lp.month, COALESCE(lc.parent_id, lc.id)
 		FROM pot_ledger pl
 		LEFT JOIN periods bp ON bp.id = pl.period_id AND pl.entry_type = 'withdrawal'
+		LEFT JOIN transactions lt ON lt.id = pl.transaction_id
+		LEFT JOIN periods lp ON lp.id = lt.period_id
+		LEFT JOIN categories lc ON lc.id = lt.category_id
 		WHERE pl.pot_id=$1 ORDER BY pl.entry_date,pl.id`, potID)
 	if err != nil {
 		dbError(w, "getPotLedger", err)
@@ -840,11 +881,14 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 		var bpID *int64
 		var bpYear, bpMonth *int
 		var bpStatus *string
+		var linkYear, linkMonth *int
+		var linkCategory *int64
 		if err := rows.Scan(&ro.ID, &ro.PeriodID, &ro.SourcePeriodID, &ro.EntryType, &ro.AmountCents, &ro.RunningBalance, &ro.Description, &ed,
-			&bpID, &bpYear, &bpMonth, &bpStatus); err != nil {
+			&bpID, &bpYear, &bpMonth, &bpStatus, &ro.TransactionID, &linkYear, &linkMonth, &linkCategory); err != nil {
 			dbError(w, "getPotLedger.scan", err)
 			return
 		}
+		ro.Link = newLedgerLink(linkYear, linkMonth, linkCategory)
 		if ed != nil {
 			ds := ed.Format("2006-01-02")
 			ro.EntryDate = &ds
@@ -859,6 +903,21 @@ func (s *Server) handleGetPotLedger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, out)
+}
+
+// ledgerLink says where a linked ledger row's transaction lives: the month and
+// the category tab (the parent category for a child) that shows it.
+type ledgerLink struct {
+	Year       int   `json:"year"`
+	Month      int   `json:"month"`
+	CategoryID int64 `json:"categoryId"`
+}
+
+func newLedgerLink(year, month *int, categoryID *int64) *ledgerLink {
+	if year == nil || month == nil || categoryID == nil {
+		return nil
+	}
+	return &ledgerLink{Year: *year, Month: *month, CategoryID: *categoryID}
 }
 
 // bookedPeriodRef identifies the period a savings withdrawal is booked into.
@@ -1007,13 +1066,17 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 	var potID int64
 	var entryType string
 	var entryDate time.Time
-	var periodID *int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID); err != nil {
+	var periodID, transactionID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id, transaction_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID, &transactionID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
 		}
 		dbError(w, "updatePotEntry.lookup", err)
+		return
+	}
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; edit the transaction instead")
 		return
 	}
 	switch entryType {
@@ -1057,13 +1120,17 @@ func (s *Server) handleDeletePotEntry(w http.ResponseWriter, r *http.Request) {
 	var potID int64
 	var entryType string
 	var entryDate time.Time
-	var periodID *int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID); err != nil {
+	var periodID, transactionID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT pot_id, entry_type, entry_date, period_id, transaction_id FROM pot_ledger WHERE id=$1`, id).Scan(&potID, &entryType, &entryDate, &periodID, &transactionID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
 		}
 		dbError(w, "deletePotEntry.lookup", err)
+		return
+	}
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; delete the transaction or mark it expected instead")
 		return
 	}
 	switch entryType {
@@ -1103,25 +1170,35 @@ type descriptionPresetRow struct {
 	SortOrder   int    `json:"sortOrder"`
 }
 
+// categoryDescriptionPresetRow is a category preset: its text plus the optional
+// destination a transaction with this description is linked to.
+type categoryDescriptionPresetRow struct {
+	descriptionPresetRow
+	Target *ledger.Destination `json:"target"`
+}
+
 func (s *Server) handleListCategoryDescriptionPresets(w http.ResponseWriter, r *http.Request) {
 	categoryID, ok := pathInt64(r, "id")
 	if !ok {
 		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,description,sort_order FROM category_description_presets WHERE category_id=$1 ORDER BY sort_order,id`, categoryID)
+	rows, err := s.pool.Query(r.Context(), `SELECT id,description,sort_order,target_pot_id,target_kid_id,target_owner FROM category_description_presets WHERE category_id=$1 ORDER BY sort_order,id`, categoryID)
 	if err != nil {
 		dbError(w, "listCategoryDescriptionPresets", err)
 		return
 	}
 	defer rows.Close()
-	out := make([]descriptionPresetRow, 0)
+	out := make([]categoryDescriptionPresetRow, 0)
 	for rows.Next() {
-		var ro descriptionPresetRow
-		if err := rows.Scan(&ro.ID, &ro.Description, &ro.SortOrder); err != nil {
+		var ro categoryDescriptionPresetRow
+		var potID, kidID *int64
+		var owner *string
+		if err := rows.Scan(&ro.ID, &ro.Description, &ro.SortOrder, &potID, &kidID, &owner); err != nil {
 			dbError(w, "listCategoryDescriptionPresets.scan", err)
 			return
 		}
+		ro.Target = ledger.DestinationFromColumns(potID, kidID, owner)
 		out = append(out, ro)
 	}
 	if err := rows.Err(); err != nil {
@@ -1138,8 +1215,9 @@ func (s *Server) handleCreateCategoryDescriptionPreset(w http.ResponseWriter, r 
 		return
 	}
 	var body struct {
-		Description string `json:"description"`
-		SortOrder   int    `json:"sortOrder"`
+		Description string              `json:"description"`
+		SortOrder   int                 `json:"sortOrder"`
+		Target      *ledger.Destination `json:"target"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -1150,10 +1228,18 @@ func (s *Server) handleCreateCategoryDescriptionPreset(w http.ResponseWriter, r 
 		Error(w, http.StatusBadRequest, "bad_request", "description is required")
 		return
 	}
+	if err := ledger.ValidateDestination(r.Context(), s.pool, body.Target); err != nil {
+		if destinationRefusal(w, err) {
+			return
+		}
+		dbError(w, "createCategoryDescriptionPreset target", err)
+		return
+	}
+	potID, kidID, owner := presetTargetColumns(body.Target)
 	var id int64
 	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO category_description_presets (category_id,description,sort_order) VALUES ($1,$2,$3) RETURNING id`,
-		categoryID, body.Description, body.SortOrder).Scan(&id); err != nil {
+		`INSERT INTO category_description_presets (category_id,description,sort_order,target_pot_id,target_kid_id,target_owner) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		categoryID, body.Description, body.SortOrder, potID, kidID, owner).Scan(&id); err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
 			switch pgErr.Code {
@@ -1168,8 +1254,66 @@ func (s *Server) handleCreateCategoryDescriptionPreset(w http.ResponseWriter, r 
 		mapDBError(w, "createCategoryDescriptionPreset", err)
 		return
 	}
-	s.auditLog(r.Context(), "category_description_preset.create", "category", categoryID, map[string]any{"presetId": id, "description": body.Description})
-	JSON(w, http.StatusCreated, descriptionPresetRow{ID: id, Description: body.Description, SortOrder: body.SortOrder})
+	s.auditLog(r.Context(), "category_description_preset.create", "category", categoryID, map[string]any{"presetId": id, "description": body.Description, "target": body.Target})
+	JSON(w, http.StatusCreated, categoryDescriptionPresetRow{descriptionPresetRow: descriptionPresetRow{ID: id, Description: body.Description, SortOrder: body.SortOrder}, Target: body.Target})
+}
+
+// presetTargetColumns splits a preset target into its nullable columns.
+func presetTargetColumns(d *ledger.Destination) (potID, kidID *int64, owner *string) {
+	if d == nil {
+		return nil, nil, nil
+	}
+	return d.PotID, d.KidID, d.Owner
+}
+
+// handleUpdateCategoryDescriptionPreset replaces a preset's text, order and target.
+func (s *Server) handleUpdateCategoryDescriptionPreset(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	var body struct {
+		Description string              `json:"description"`
+		SortOrder   int                 `json:"sortOrder"`
+		Target      *ledger.Destination `json:"target"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	body.Description = strings.TrimSpace(body.Description)
+	if body.Description == "" {
+		Error(w, http.StatusBadRequest, "bad_request", "description is required")
+		return
+	}
+	if err := ledger.ValidateDestination(r.Context(), s.pool, body.Target); err != nil {
+		if destinationRefusal(w, err) {
+			return
+		}
+		dbError(w, "updateCategoryDescriptionPreset target", err)
+		return
+	}
+	potID, kidID, owner := presetTargetColumns(body.Target)
+	var categoryID int64
+	if err := s.pool.QueryRow(r.Context(),
+		`UPDATE category_description_presets SET description=$2, sort_order=$3, target_pot_id=$4, target_kid_id=$5, target_owner=$6
+		 WHERE id=$1 RETURNING category_id`,
+		id, body.Description, body.SortOrder, potID, kidID, owner).Scan(&categoryID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusNotFound, "not_found", "preset not found")
+			return
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
+			Error(w, http.StatusConflict, "conflict", "this description already has a preset for this category")
+			return
+		}
+		mapDBError(w, "updateCategoryDescriptionPreset", err)
+		return
+	}
+	s.auditLog(r.Context(), "category_description_preset.update", "category", categoryID, map[string]any{"presetId": id, "description": body.Description, "target": body.Target})
+	JSON(w, http.StatusOK, categoryDescriptionPresetRow{descriptionPresetRow: descriptionPresetRow{ID: id, Description: body.Description, SortOrder: body.SortOrder}, Target: body.Target})
 }
 
 func (s *Server) handleDeleteCategoryDescriptionPreset(w http.ResponseWriter, r *http.Request) {

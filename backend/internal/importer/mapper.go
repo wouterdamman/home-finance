@@ -329,6 +329,20 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		}
 		sheetCatIDs := idsFor(catIDs, txLabels(details[monthNum]))
 		if len(sheetCatIDs) > 0 {
+			// A transaction linked to a pot or kid owns a savings deposit that the
+			// ledger cascade below would remove silently. The xlsx format does not
+			// carry destinations yet, so refuse the import instead of losing money.
+			var linked int64
+			if err := dbTx.QueryRow(ctx,
+				`SELECT count(*) FROM transactions WHERE period_id=$1 AND category_id = ANY($2)
+				 AND (dest_pot_id IS NOT NULL OR dest_kid_id IS NOT NULL)`,
+				periodID, sheetCatIDs).Scan(&linked); err != nil {
+				return nil, fmt.Errorf("month %d: check linked transactions: %w", monthNum, err)
+			}
+			if linked > 0 {
+				return nil, &ValidationError{Month: monthNum,
+					Message: "has transactions linked to savings pots/kids; re-importing would remove those deposits"}
+			}
 			if _, err := dbTx.Exec(ctx,
 				`DELETE FROM transactions WHERE period_id=$1 AND category_id = ANY($2)`,
 				periodID, sheetCatIDs); err != nil {
@@ -744,6 +758,18 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 // transactions, budget_lines and income_entries all reference periods(id)
 // ON DELETE CASCADE (migration 0001), so one statement is enough.
 func wipe(ctx context.Context, dbTx dbtx, year int) error {
+	// Same refusal as the per-month clear: deleting the year's periods would
+	// cascade away every deposit linked to one of its transactions.
+	var linked int64
+	if err := dbTx.QueryRow(ctx,
+		`SELECT count(*) FROM transactions t JOIN periods p ON p.id = t.period_id
+		 WHERE p.year=$1 AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL)`, year).Scan(&linked); err != nil {
+		return fmt.Errorf("check linked transactions: %w", err)
+	}
+	if linked > 0 {
+		return &ValidationError{
+			Message: fmt.Sprintf("year %d has transactions linked to savings pots/kids; re-importing would remove those deposits", year)}
+	}
 	_, err := dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
 	return err
 }
@@ -751,7 +777,7 @@ func wipe(ctx context.Context, dbTx dbtx, year int) error {
 // resetCountTables are counted before the wipe so the audit record can state the
 // real blast radius: nothing here is scoped to a year, which the audit row
 // previously implied, and the four explicit deletes cascade into nine further
-// tables. Untouched by a reset: kids, kid_savings_ledger, years, locked_years,
+// tables. Untouched by a reset: kids, kid_savings_ledger (except rows linked to a transaction, which go with it), years, locked_years,
 // users, audit_log, audit_log_export_state, sessions.
 var resetCountTables = []string{
 	"periods", "income_entries", "income_transactions", "budget_lines",
