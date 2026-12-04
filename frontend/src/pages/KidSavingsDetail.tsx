@@ -23,6 +23,7 @@ import { niceAxisTicksSigned } from '../lib/chartAxis'
 import { getErrorMessage } from '../api/client'
 import { notifications } from '@mantine/notifications'
 import HeroStat from '../components/mobile/HeroStat'
+import LinkedEntryBadge from '../components/LinkedEntryBadge'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import { useChartPalette } from '../contexts/ChartPaletteContext'
@@ -35,6 +36,9 @@ const ENTRY_TYPE_COLORS: Record<string, string> = {
 }
 
 const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'adjustment', 'opening_balance']
+// Entries booked from a transaction belong to it; only manual entries are editable here.
+const isEditableEntry = (e: { entryType: string; transactionId: number | null }) =>
+  MANUAL_ENTRY_TYPES.includes(e.entryType) && e.transactionId == null
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
@@ -248,15 +252,20 @@ export default function KidSavingsDetail() {
                 key={e.id}
                 leftSection={<Box w={10} h={10} bg={`${ENTRY_TYPE_COLORS[e.entryType] ?? 'gray'}.6`} style={{ borderRadius: '50%', flexShrink: 0 }} />}
                 title={e.description || t(`kids.entry_${e.entryType}`)}
-                subtitle={`${e.entryDate ? dayjs(e.entryDate).format('DD-MM-YYYY') : ''} · ${t(`kids.${e.owner}`)}`}
+                subtitle={
+                  <>
+                    {`${e.entryDate ? dayjs(e.entryDate).format('DD-MM-YYYY') : ''} · ${t(`kids.${e.owner}`)}`}
+                    {e.link && <> · <LinkedEntryBadge link={e.link} namespace="kids" /></>}
+                  </>
+                }
                 trailing={
                   <Stack gap={0} align="flex-end">
                     <MoneyText cents={e.amountCents} colored fw={600} size="sm" />
                   </Stack>
                 }
-                chevron={MANUAL_ENTRY_TYPES.includes(e.entryType)}
-                onClick={MANUAL_ENTRY_TYPES.includes(e.entryType) ? () => startEditEntry(e.id, e.owner, e.entryType, e.amountCents) : undefined}
-                swipeAction={MANUAL_ENTRY_TYPES.includes(e.entryType) ? {
+                chevron={isEditableEntry(e)}
+                onClick={isEditableEntry(e) ? () => startEditEntry(e.id, e.owner, e.entryType, e.amountCents) : undefined}
+                swipeAction={isEditableEntry(e) ? {
                   label: <IconTrash size={18} />,
                   destructive: true,
                   onTrigger: () => deleteEntry.mutate(e.id),
@@ -453,7 +462,12 @@ export default function KidSavingsDetail() {
                       {t(`kids.entry_${e.entryType}`)}
                     </Badge>
                   </Table.Td>
-                  <Table.Td><Text size="sm">{e.description}</Text></Table.Td>
+                  <Table.Td>
+                    <Group gap="xs">
+                      <Text size="sm">{e.description}</Text>
+                      {e.link && <LinkedEntryBadge link={e.link} namespace="kids" />}
+                    </Group>
+                  </Table.Td>
                   <Table.Td ta="right">
                     {editingEntryId === e.id ? (
                       <Group justify="flex-end" wrap="nowrap" gap={4}>
@@ -476,7 +490,7 @@ export default function KidSavingsDetail() {
                     )}
                   </Table.Td>
                   <Table.Td>
-                    {MANUAL_ENTRY_TYPES.includes(e.entryType) && editingEntryId !== e.id && (
+                    {isEditableEntry(e) && editingEntryId !== e.id && (
                       <Group gap={4} wrap="nowrap">
                         <ActionIcon size="sm" variant="subtle" aria-label={t('common.edit')} onClick={() => startEditEntry(e.id, e.owner, e.entryType, e.amountCents)}><IconPencil size={14} /></ActionIcon>
                         <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => handleDelete(e.id)}><IconTrash size={14} /></ActionIcon>

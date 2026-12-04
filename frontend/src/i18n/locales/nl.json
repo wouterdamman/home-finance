@@ -225,7 +225,14 @@
     "markReceived": "Markeer ontvangen",
     "markExpected": "Terug naar verwacht",
     "paidDate": "Betaaldatum",
-    "receivedDate": "Ontvangstdatum"
+    "receivedDate": "Ontvangstdatum",
+    "destination": {
+      "none": "Geen",
+      "pot": "Pot",
+      "kid": "Kind",
+      "label": "Bestemming"
+    },
+    "deleteLinkedConfirm": "Dit verwijdert ook de gekoppelde storting."
   },
   "pots": {
     "title": "Spaarpotjes",
@@ -260,7 +267,8 @@
     "amountRequired": "Vul een bedrag in.",
     "bookInMonth": "Boeken in maand",
     "bookedIn": "Geboekt in {{month}}",
-    "bookMonth": "Maand"
+    "bookMonth": "Maand",
+    "linkedEntry": "Via maand {{month}}"
   },
   "kids": {
     "title": "Sparen kinderen",
@@ -285,7 +293,8 @@
     "reportedAsOf": "per {{date}}",
     "updateReportedBalance": "Banksaldo bijwerken",
     "diff": "Δ",
-    "matches": "Klopt met banksaldo"
+    "matches": "Klopt met banksaldo",
+    "linkedEntry": "Via maand {{month}}"
   },
   "settings": {
     "title": "Instellingen",
@@ -396,7 +405,10 @@
     "scopeKidsRead": "Spaarpotten kinderen (lezen)",
     "scopePotsRead": "Spaarpotjes (lezen)",
     "scopePeriodsRead": "Maandtotalen (lezen)",
-    "scopeYearsRead": "Jaartotalen (lezen)"
+    "scopeYearsRead": "Jaartotalen (lezen)",
+    "savingsPot": "Spaarpot",
+    "savingsPotHelp": "Uitgaven op deze categorie worden ook als storting in deze pot geboekt. Alleen voor itemized categorieën.",
+    "presetTarget": "Bestemming"
   },
   "export": {
     "description": "Download inkomsten, uitgaven en transacties van een heel jaar of geselecteerde maanden als Excel-bestand.",

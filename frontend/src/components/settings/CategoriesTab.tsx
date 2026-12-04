@@ -6,7 +6,7 @@ import { IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import {
   useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory,
-  useCategoryAliases, useCreateCategoryAlias, useDeleteCategoryAlias,
+  useCategoryAliases, useCreateCategoryAlias, useDeleteCategoryAlias, usePots,
 } from '../../api/hooks/useSettings'
 import MoneyText from '../MoneyText'
 import EmptyState from '../EmptyState'
@@ -58,12 +58,15 @@ export default function CategoriesTab() {
   const create = useCreateCategory()
   const update = useUpdateCategory()
   const archive = useArchiveCategory()
+  const { data: pots } = usePots()
   const [editName, setEditName] = useState('')
   const [editAmount, setEditAmount] = useState<number | string>('')
   const [editItemized, setEditItemized] = useState(false)
   const [editTemplate, setEditTemplate] = useState(true)
   const [editParentId, setEditParentId] = useState<string | null>(null)
   const [editAutofill, setEditAutofill] = useState(false)
+  const [editSavingsPotId, setEditSavingsPotId] = useState<string | null>(null)
+  const [newSavingsPotId, setNewSavingsPotId] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
   const [newAmount, setNewAmount] = useState<number | string>('')
   const [newItemized, setNewItemized] = useState(false)
@@ -91,6 +94,9 @@ export default function CategoriesTab() {
     () => (data ?? []).filter(c => !c.parentId).map(c => ({ value: String(c.id), label: c.name })),
     [data]
   )
+  const savingsPotOptions = (currentId: string | null) => (pots ?? [])
+    .filter(p => (p.kind === 'normal' && !p.archivedAt) || String(p.id) === currentId)
+    .map(p => ({ value: String(p.id), label: p.name }))
   const childCounts = useMemo(() => {
     const m = new Map<number, number>()
     for (const c of data ?? []) {
@@ -99,7 +105,7 @@ export default function CategoriesTab() {
     return m
   }, [data])
 
-  const startEdit = (cat: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number; autofillActual?: boolean }) => {
+  const startEdit = (cat: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number; autofillActual?: boolean; savingsPotId?: number | null }) => {
     setEditing(cat.id)
     setEditName(cat.name)
     setEditAmount(cat.defaultAmountCents / 100)
@@ -107,6 +113,7 @@ export default function CategoriesTab() {
     setEditTemplate(cat.includeInTemplate)
     setEditParentId(cat.parentId ? String(cat.parentId) : null)
     setEditAutofill(cat.autofillActual ?? false)
+    setEditSavingsPotId(cat.savingsPotId != null ? String(cat.savingsPotId) : null)
   }
 
   const saveEdit = () => {
@@ -114,6 +121,7 @@ export default function CategoriesTab() {
     update.mutate({
       id: editing, name: editName.trim(), defaultAmountCents: amountToCents(editAmount), isItemized: editItemized,
       includeInTemplate: editTemplate, parentId: editParentId ? Number(editParentId) : null, autofillActual: editAutofill,
+      savingsPotId: editItemized && editSavingsPotId ? Number(editSavingsPotId) : null,
     }, {
       onSuccess: () => setEditing(null)
     })
@@ -132,8 +140,9 @@ export default function CategoriesTab() {
       onSubmit={() => create.mutate({
         name: newName.trim(), defaultAmountCents: amountToCents(newAmount), isItemized: newItemized,
         includeInTemplate: newTemplate, sortOrder: (data?.length ?? 0), parentId: newParentId ? Number(newParentId) : null, autofillActual: newAutofill,
+        savingsPotId: newItemized && newSavingsPotId ? Number(newSavingsPotId) : null,
       }, {
-        onSuccess: () => { setNewName(''); setNewAmount(''); setNewItemized(false); setNewTemplate(true); setNewParentId(null); setNewAutofill(false); closeAdd() },
+        onSuccess: () => { setNewName(''); setNewAmount(''); setNewItemized(false); setNewTemplate(true); setNewParentId(null); setNewAutofill(false); setNewSavingsPotId(null); closeAdd() },
       })}
     >
       <TextInput label={t('settings.name')} value={newName} onChange={e => setNewName(e.target.value)} />
@@ -148,6 +157,16 @@ export default function CategoriesTab() {
         data={parentOptions}
         value={newParentId}
         onChange={setNewParentId}
+      />
+      <Select
+        label={t('settings.savingsPot')}
+        description={t('settings.savingsPotHelp')}
+        placeholder={t('settings.parentCategoryNone')}
+        clearable
+        disabled={!newItemized}
+        data={savingsPotOptions(newSavingsPotId)}
+        value={newSavingsPotId}
+        onChange={setNewSavingsPotId}
       />
     </EntityAddForm>
   )
@@ -214,6 +233,16 @@ export default function CategoriesTab() {
                   onChange={setEditParentId}
                 />
               )}
+              <Select
+                label={t('settings.savingsPot')}
+                description={t('settings.savingsPotHelp')}
+                placeholder={t('settings.parentCategoryNone')}
+                clearable
+                disabled={!editItemized}
+                data={savingsPotOptions(editSavingsPotId)}
+                value={editSavingsPotId}
+                onChange={setEditSavingsPotId}
+              />
               <Group grow>
                 <Button onClick={saveEdit} loading={update.isPending} disabled={!editName.trim()}>{t('common.save')}</Button>
                 <Button
@@ -282,6 +311,16 @@ export default function CategoriesTab() {
                             onChange={setEditParentId}
                           />
                         )}
+                        <Select
+                          size="xs"
+                          aria-label={t('settings.savingsPot')}
+                          placeholder={t('settings.savingsPot')}
+                          clearable
+                          disabled={!editItemized}
+                          data={savingsPotOptions(editSavingsPotId)}
+                          value={editSavingsPotId}
+                          onChange={setEditSavingsPotId}
+                        />
                       </Stack>
                     </Table.Td>
                     <Table.Td><Group justify="flex-end"><NumberInput size="xs" value={editAmount} onChange={setEditAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls w={120} /></Group></Table.Td>

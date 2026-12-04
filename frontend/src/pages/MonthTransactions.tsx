@@ -14,12 +14,15 @@ import dayjs from 'dayjs'
 import { useYearSummary, useMonthOverview } from '../api/hooks/usePeriods'
 import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useMarkTransactionPaid, useMarkTransactionExpected } from '../api/hooks/useTransactions'
 import { useCategoryDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
-import { useCategories } from '../api/hooks/useSettings'
+import { useCategories, usePots, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import { parseToCents } from '../lib/money'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import TxStatusBadge, { isExpected } from '../components/TxStatusBadge'
+import DestinationPicker, { DestinationChip, DestinationText } from '../components/DestinationPicker'
+import { resolveDefaultDestination, toDestination } from '../lib/transactionDestination'
+import type { Destination, Transaction } from '../api/types'
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
@@ -105,6 +108,10 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
   const isMobile = useMediaQuery('(max-width: 47.99em)', undefined, { getInitialValueInEffect: false })
   const { data: txs, isLoading } = useTransactions(periodId, categoryId)
   const { data: descPresets } = useCategoryDescriptionPresets(categoryId)
+  const { data: categories } = useCategories()
+  const { data: pots } = usePots()
+  const { data: kids } = useKids()
+  const category = categories?.find(c => c.id === categoryId)
   const createTx = useCreateTransaction(periodId)
   const updateTx = useUpdateTransaction(periodId)
   const deleteTx = useDeleteTransaction(periodId)
@@ -115,12 +122,16 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
   const [amount, setAmount] = useState<number | string>('')
   const [txDate, setTxDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
   const [newStatus, setNewStatus] = useState<'expected' | 'paid'>('paid')
+  // Until the user picks a destination by hand, the add form follows the
+  // description (preset target, else the category's savings pot).
+  const [destinationOverride, setDestinationOverride] = useState<{ value: Destination | null } | null>(null)
   const [dateSheetOpen, setDateSheetOpen] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
   const [editingTxId, setEditingTxId] = useState<number | null>(null)
   const [editAmount, setEditAmount] = useState<number | string>('')
   const [editDesc, setEditDesc] = useState('')
   const [editDate, setEditDate] = useState<string | null>(null)
+  const [editDestination, setEditDestination] = useState<Destination | null>(null)
   const [settleTxId, setSettleTxId] = useState<number | null>(null)
   const [settleAmount, setSettleAmount] = useState<number | string>('')
   const [settleDate, setSettleDate] = useState<string | null>(null)
@@ -134,26 +145,31 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
   const total = (txs ?? []).reduce((sum, tx) => sum + tx.amountCents, 0)
   const sortedTxs = [...(txs ?? [])].sort((a, b) => (b.txDate ?? '').localeCompare(a.txDate ?? ''))
 
+  const defaultDestination = resolveDefaultDestination(desc, descPresets ?? [], category, pots ?? [], kids ?? [])
+  const addDestination = destinationOverride ? destinationOverride.value : defaultDestination
+  const changeAddDestination = (value: Destination | null) => setDestinationOverride({ value })
+
   const handleAdd = () => {
     const cents = parseCents(amount)
     if (!cents) return
-    createTx.mutate({ categoryId, amountCents: cents, description: desc, txDate: txDate ?? undefined, status: newStatus }, {
-      onSuccess: () => { setDesc(''); setAmount(''); setNewStatus('paid') }
+    createTx.mutate({ categoryId, amountCents: cents, description: desc, txDate: txDate ?? undefined, status: newStatus, destination: addDestination }, {
+      onSuccess: () => { setDesc(''); setAmount(''); setNewStatus('paid'); setDestinationOverride(null) }
     })
   }
 
-  const startEditTx = (tx: { id: number; amountCents: number; description: string; txDate?: string }) => {
+  const startEditTx = (tx: Transaction) => {
     setEditingTxId(tx.id)
     setEditAmount(tx.amountCents / 100)
     setEditDesc(tx.description)
     setEditDate(tx.txDate ?? null)
+    setEditDestination(toDestination(tx.destination))
   }
 
   const saveEditTx = () => {
     const tx = (txs ?? []).find(t => t.id === editingTxId)
     if (!tx) return
     updateTx.mutate(
-      { id: tx.id, amountCents: parseCents(editAmount), description: editDesc, txDate: editDate ?? undefined },
+      { id: tx.id, amountCents: parseCents(editAmount), description: editDesc, txDate: editDate ?? undefined, destination: editDestination },
       { onSuccess: () => setEditingTxId(null) }
     )
   }
@@ -172,9 +188,14 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
     )
   }
 
-  const confirmDeleteTx = (tx: { id: number; description: string }) => modals.openConfirmModal({
+  const confirmDeleteTx = (tx: Transaction) => modals.openConfirmModal({
     title: t('common.delete'),
-    children: <Text size="sm">{t('month.deleteTransactionConfirm', { description: tx.description || '—' })}</Text>,
+    children: (
+      <Stack gap="xs">
+        <Text size="sm">{t('month.deleteTransactionConfirm', { description: tx.description || '—' })}</Text>
+        {tx.destination && <Text size="sm" c="dimmed">{t('tx.deleteLinkedConfirm')}</Text>}
+      </Stack>
+    ),
     labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
     confirmProps: { color: 'red' },
     onConfirm: () => deleteTx.mutate(tx.id),
@@ -230,6 +251,7 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
                 style={{ flex: 1 }}
               />
             </Group>
+            <DestinationPicker size="xs" value={addDestination} onChange={changeAddDestination} pots={pots ?? []} kids={kids ?? []} />
             <Group gap="xs" wrap="nowrap">
               <NumberInput
                 ref={amountRef}
@@ -258,7 +280,13 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
                 <MobileListRow
                   key={tx.id}
                   title={tx.description || '—'}
-                  subtitle={tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : undefined}
+                  subtitle={tx.txDate || tx.destination ? (
+                    <>
+                      {tx.txDate ? dayjs(tx.txDate).format('DD-MM-YYYY') : ''}
+                      {tx.txDate && tx.destination ? ' · ' : ''}
+                      <DestinationText destination={tx.destination} />
+                    </>
+                  ) : undefined}
                   trailing={
                     <Group gap={4} wrap="nowrap" justify="flex-end">
                       <Stack gap={2} align="flex-end">
@@ -335,6 +363,7 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
             prefix="€ "
             hideControls
           />
+          <DestinationPicker value={editDestination} onChange={setEditDestination} pots={pots ?? []} kids={kids ?? []} />
           <Button loading={updateTx.isPending} onClick={saveEditTx}>{t('common.save')}</Button>
         </BottomSheet>
 
@@ -364,6 +393,9 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
             onKeyDown={e => { if (e.key === 'Enter') amountRef.current?.focus() }}
             flex={1}
           />
+          <Box pb={6}>
+            <DestinationChip value={addDestination} onChange={changeAddDestination} pots={pots ?? []} kids={kids ?? []} />
+          </Box>
           <NumberInput
             ref={amountRef}
             label={t('common.amount')}
@@ -427,15 +459,19 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
                 </Table.Td>
                 <Table.Td>
                   {isEditing ? (
-                    <TextInput
-                      size="xs"
-                      value={editDesc}
-                      onChange={e => setEditDesc(e.currentTarget.value)}
-                    />
+                    <Group gap="xs" wrap="nowrap">
+                      <TextInput
+                        size="xs"
+                        value={editDesc}
+                        onChange={e => setEditDesc(e.currentTarget.value)}
+                      />
+                      <DestinationChip value={editDestination} onChange={setEditDestination} pots={pots ?? []} kids={kids ?? []} />
+                    </Group>
                   ) : (
                     <Group gap="xs">
                       {tx.description}
                       <TxStatusBadge status={tx.status} />
+                      <DestinationText destination={tx.destination} />
                     </Group>
                   )}
                 </Table.Td>

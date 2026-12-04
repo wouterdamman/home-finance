@@ -21,6 +21,7 @@ import { niceAxisTicksSigned } from '../lib/chartAxis'
 import { getErrorMessage } from '../api/client'
 import { notifications } from '@mantine/notifications'
 import HeroStat from '../components/mobile/HeroStat'
+import LinkedEntryBadge from '../components/LinkedEntryBadge'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import { useChartPalette } from '../contexts/ChartPaletteContext'
@@ -44,9 +45,11 @@ function formatPeriodLabel(year: number, month: number): string {
   return `${String(month).padStart(2, '0')}/${year}`
 }
 
-// A withdrawal booked into a closed month is locked with that month's close.
+// Only manual entries are editable here: an entry booked from a transaction
+// belongs to that transaction, and a withdrawal booked into a closed month is
+// locked with that month's close.
 function isEditableEntry(e: PotLedgerEntry): boolean {
-  return MANUAL_ENTRY_TYPES.includes(e.entryType) && e.bookedPeriod?.status !== 'closed'
+  return MANUAL_ENTRY_TYPES.includes(e.entryType) && e.transactionId == null && e.bookedPeriod?.status !== 'closed'
 }
 
 export default function PotDetail() {
@@ -209,9 +212,10 @@ export default function PotDetail() {
                 key={e.id}
                 leftSection={<Box w={10} h={10} bg={`${ENTRY_TYPE_COLORS[e.entryType] ?? 'gray'}.6`} style={{ borderRadius: '50%', flexShrink: 0 }} />}
                 title={e.description || t(`pots.entry_${e.entryType}`)}
-                subtitle={e.entryDate || e.bookedPeriod ? (
+                subtitle={e.entryDate || e.bookedPeriod || e.link ? (
                   <Group gap={6} wrap="nowrap">
                     {e.entryDate && <Text span size="xs" c="dimmed">{dayjs(e.entryDate).format('DD-MM-YYYY')}</Text>}
+                    {e.link && <LinkedEntryBadge link={e.link} namespace="pots" />}
                     {e.bookedPeriod && (
                       <Badge
                         component={Link}
@@ -420,6 +424,7 @@ export default function PotDetail() {
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
                       <Text size="sm">{e.description}</Text>
+                      {e.link && <LinkedEntryBadge link={e.link} namespace="pots" />}
                       {e.bookedPeriod && (
                         <Badge component={Link} to={`/months/${e.bookedPeriod.year}/${e.bookedPeriod.month}`} size="xs" variant="light" color="blue">
                           {t('pots.bookedIn', { month: formatPeriodLabel(e.bookedPeriod.year, e.bookedPeriod.month) })}

@@ -225,7 +225,14 @@
     "markReceived": "Mark received",
     "markExpected": "Back to expected",
     "paidDate": "Payment date",
-    "receivedDate": "Received date"
+    "receivedDate": "Received date",
+    "destination": {
+      "none": "None",
+      "pot": "Pot",
+      "kid": "Kid",
+      "label": "Destination"
+    },
+    "deleteLinkedConfirm": "This also removes the linked deposit."
   },
   "pots": {
     "title": "Savings Pots",
@@ -260,7 +267,8 @@
     "amountRequired": "Enter an amount.",
     "bookInMonth": "Book in month",
     "bookedIn": "Booked in {{month}}",
-    "bookMonth": "Month"
+    "bookMonth": "Month",
+    "linkedEntry": "Via month {{month}}"
   },
   "kids": {
     "title": "Kids Savings",
@@ -285,7 +293,8 @@
     "reportedAsOf": "as of {{date}}",
     "updateReportedBalance": "Update bank balance",
     "diff": "Δ",
-    "matches": "Matches bank balance"
+    "matches": "Matches bank balance",
+    "linkedEntry": "Via month {{month}}"
   },
   "settings": {
     "title": "Settings",
@@ -396,7 +405,10 @@
     "scopeKidsRead": "Kids savings balances (read)",
     "scopePotsRead": "Savings pots balances (read)",
     "scopePeriodsRead": "Month totals (read)",
-    "scopeYearsRead": "Year totals (read)"
+    "scopeYearsRead": "Year totals (read)",
+    "savingsPot": "Savings pot",
+    "savingsPotHelp": "Expenses booked in this category are also deposited into this pot. Only for itemized categories.",
+    "presetTarget": "Destination"
   },
   "export": {
     "description": "Download income, expenses and transactions for a whole year or selected months as an Excel file.",

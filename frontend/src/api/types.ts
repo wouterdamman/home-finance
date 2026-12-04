@@ -60,6 +60,14 @@ export interface BudgetLine {
   sortOrder: number
 }
 
+// Where a transaction's money goes. Request side carries ids only; the
+// response side (Transaction.destination) adds the display name.
+export type Destination = { potId: number } | { kidId: number; owner: 'ours' | 'theirs' }
+
+export type TransactionDestination =
+  | { potId: number; potName: string }
+  | { kidId: number; kidName: string; owner: 'ours' | 'theirs' }
+
 export interface Transaction {
   id: number
   periodId: number
@@ -68,6 +76,8 @@ export interface Transaction {
   description: string
   txDate?: string
   status: 'expected' | 'paid'
+  destination: TransactionDestination | null
+  linkedEntryId: number | null
 }
 
 export interface IncomeTransaction {
@@ -107,6 +117,8 @@ export interface PotLedgerEntry {
   entryDate: string
   runningBalance: number
   bookedPeriod?: { id: number; year: number; month: number; status: 'open' | 'closed' } | null
+  transactionId: number | null
+  link: { year: number; month: number; categoryId: number } | null
 }
 
 export interface MonthOverview {
@@ -142,6 +154,8 @@ export interface KidLedgerEntry {
   entryDate: string
   runningOursCents: number
   runningTheirsCents: number
+  transactionId: number | null
+  link: { year: number; month: number; categoryId: number } | null
 }
 
 export interface YearSummaryMonth {

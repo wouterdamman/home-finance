@@ -28,6 +28,7 @@ export interface Category {
   archivedAt?: string
   parentId?: number
   autofillActual?: boolean
+  savingsPotId?: number | null
 }
 
 export interface CategoryAlias {
@@ -67,7 +68,7 @@ export function useCategories() {
 export function useCreateCategory() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; sortOrder: number; parentId?: number | null; autofillActual?: boolean }) =>
+    mutationFn: (body: { name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; sortOrder: number; parentId?: number | null; autofillActual?: boolean; savingsPotId?: number | null }) =>
       api.post('/api/categories', body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); showSaved() },
   })
@@ -76,7 +77,8 @@ export function useCreateCategory() {
 export function useUpdateCategory() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number | null; autofillActual?: boolean }) =>
+    // PUT replaces the whole row, so savingsPotId must always be sent.
+    mutationFn: ({ id, ...body }: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number | null; autofillActual?: boolean; savingsPotId: number | null }) =>
       api.put(`/api/categories/${id}`, body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
   })
