@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.28.0](https://github.com/wouterdamman/home-finance/compare/v1.27.0...v1.28.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update node.js to 0b8e30c ([#268](https://github.com/wouterdamman/home-finance/issues/268)) ([437dd09](https://github.com/wouterdamman/home-finance/commit/437dd09e2a51658b3af03781657366d12f6162ce))
+
+
+### CI/CD
+
+* **release:** build hotfix releases from the release branch ([#271](https://github.com/wouterdamman/home-finance/issues/271)) ([501c8cf](https://github.com/wouterdamman/home-finance/commit/501c8cf0219a8dcf072100327e79957acd026890))
+* **release:** cut a hotfix branch after every weekly release ([#270](https://github.com/wouterdamman/home-finance/issues/270)) ([d306410](https://github.com/wouterdamman/home-finance/commit/d306410eb821c4a7690706ef32e6fa27cda59528))
+* **release:** notify the owner when a hotfix release PR opens ([#273](https://github.com/wouterdamman/home-finance/issues/273)) ([d26a66a](https://github.com/wouterdamman/home-finance/commit/d26a66a41a6b21f090277d5707495414d06ccf8d))
+* scan the live image daily and open an issue for fixable CVEs ([#274](https://github.com/wouterdamman/home-finance/issues/274)) ([dbde94d](https://github.com/wouterdamman/home-finance/commit/dbde94db0ec3843ab4c2f21a2aa8b27bf8eaaca4))
+* weekly notices for majors and the release PR, and update the release docs ([#275](https://github.com/wouterdamman/home-finance/issues/275)) ([84c7b0a](https://github.com/wouterdamman/home-finance/commit/84c7b0a4071f69f9320a2e6e53e579e767bd062a))
+
 ## [1.27.0](https://github.com/wouterdamman/home-finance/compare/v1.26.1...v1.27.0) (2026-12-03)
 
 
