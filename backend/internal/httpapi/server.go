@@ -143,10 +143,14 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Post("/periods/{id}/transactions", s.handleCreateTransaction)
 			r.Put("/transactions/{id}", s.handleUpdateTransaction)
 			r.Delete("/transactions/{id}", s.handleDeleteTransaction)
+			r.Post("/transactions/{id}/mark-paid", s.handleMarkTransactionPaid)
+			r.Post("/transactions/{id}/mark-expected", s.handleMarkTransactionExpected)
 			r.Get("/periods/{id}/income-transactions", s.handleListIncomeTransactions)
 			r.Post("/periods/{id}/income-transactions", s.handleCreateIncomeTransaction)
 			r.Put("/income-transactions/{id}", s.handleUpdateIncomeTransaction)
 			r.Delete("/income-transactions/{id}", s.handleDeleteIncomeTransaction)
+			r.Post("/income-transactions/{id}/mark-received", s.handleMarkIncomeTransactionReceived)
+			r.Post("/income-transactions/{id}/mark-expected", s.handleMarkIncomeTransactionExpected)
 
 			// Splits
 			r.Put("/periods/{id}/splits", s.handleReplaceSplits)

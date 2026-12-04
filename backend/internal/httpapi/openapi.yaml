@@ -544,7 +544,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period already closed, year locked, next period already closed, the next year is locked, or the surplus has no pot splits / splits that do not total 100%.
+          description: Period already closed, year locked, next period already closed, the next year is locked, the surplus has no pot splits / splits that do not total 100%, or expected transactions remain (code `expected_transactions`, with `error.details.items` listing them).
           content:
             application/json:
               schema:
@@ -932,7 +932,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed, year locked, or the line has a non-zero amount or transactions.
+          description: Period closed, year locked, or the line has a non-zero amount or transactions. Turning off tracking while the line has expected transactions returns `expected_transactions_present`.
           content:
             application/json:
               schema:
@@ -970,7 +970,7 @@ paths:
     post:
       operationId: createTransaction
       tags: [Transactions]
-      summary: Adds a transaction to a period. Fails if the period is closed or its year is locked.
+      summary: Adds a transaction to a period (status defaults to paid). Fails if the period is closed or its year is locked.
       parameters:
         - $ref: "#/components/parameters/PeriodId"
       requestBody:
@@ -1017,7 +1017,7 @@ paths:
     put:
       operationId: updateTransaction
       tags: [Transactions]
-      summary: Updates a transaction's amount/description/date.
+      summary: Updates a transaction's amount/description/date. Only allowed while its status is expected.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -1042,7 +1042,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed or year locked.
+          description: Period closed, year locked, or the transaction is already paid (`transaction_paid`).
           content:
             application/json:
               schema:
@@ -1156,7 +1156,7 @@ paths:
     put:
       operationId: updateIncomeTransaction
       tags: [Transactions]
-      summary: Updates an income transaction's amount/description/date.
+      summary: Updates an income transaction's amount/description/date. Only allowed while its status is expected.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -1181,7 +1181,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed or year locked.
+          description: Period closed, year locked, or the income transaction is already received (`transaction_paid`).
           content:
             application/json:
               schema:
@@ -1209,6 +1209,154 @@ paths:
                 $ref: "#/components/schemas/Error"
         "409":
           description: Period closed or year locked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/transactions/{id}/mark-paid:
+    post:
+      operationId: markTransactionPaid
+      tags: [Transactions]
+      summary: Settles an expected transaction as paid, setting its date and optionally its amount. Locks the row against PUT until marked expected again.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkSettledRequest"
+      responses:
+        "200":
+          description: Transaction marked paid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          description: Invalid id, body, date, or amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already paid (`already_paid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/transactions/{id}/mark-expected:
+    post:
+      operationId: markTransactionExpected
+      tags: [Transactions]
+      summary: Moves a paid transaction back to expected so it can be edited again. Only while the period is open and the year unlocked.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "200":
+          description: Transaction marked expected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already expected (`already_expected`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/income-transactions/{id}/mark-received:
+    post:
+      operationId: markIncomeTransactionReceived
+      tags: [Transactions]
+      summary: Settles an expected income transaction as received, setting its date and optionally its amount.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkSettledRequest"
+      responses:
+        "200":
+          description: Income transaction marked received.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeTransaction"
+        "400":
+          description: Invalid id, body, date, or amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Income transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already received (`already_received`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/income-transactions/{id}/mark-expected:
+    post:
+      operationId: markIncomeTransactionExpected
+      tags: [Transactions]
+      summary: Moves a received income transaction back to expected. Only while the period is open and the year unlocked.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "200":
+          description: Income transaction marked expected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeTransaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Income transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already expected (`already_expected`).
           content:
             application/json:
               schema:
@@ -4004,6 +4152,8 @@ components:
               type: string
             message:
               type: string
+            details:
+              description: Present on a few conflicts, e.g. expected_transactions lists the blocking items.
           required: [code, message]
       required: [error]
 
@@ -4368,6 +4518,18 @@ components:
           type: integer
       required: [amountCents, tracksTransactions]
 
+    MarkSettledRequest:
+      type: object
+      properties:
+        txDate:
+          type: string
+          format: date
+        amountCents:
+          type: [integer, "null"]
+          format: int64
+          description: Optional; keeps the current amount when omitted.
+      required: [txDate]
+
     Transaction:
       type: object
       properties:
@@ -4388,7 +4550,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
-      required: [id, periodId, categoryId, amountCents, description]
+        status:
+          type: string
+          enum: [expected, paid]
+      required: [id, periodId, categoryId, amountCents, description, status]
 
     CreateTransactionRequest:
       type: object
@@ -4404,6 +4569,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        status:
+          type: string
+          enum: [expected, paid]
+          description: Defaults to paid.
       required: [categoryId, amountCents]
 
     UpdateTransactionRequest:
@@ -5006,7 +5175,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
-      required: [id, periodId, sourceId, amountCents, description]
+        status:
+          type: string
+          enum: [expected, received]
+      required: [id, periodId, sourceId, amountCents, description, status]
 
     CreateIncomeTransactionRequest:
       type: object
@@ -5022,6 +5194,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        status:
+          type: string
+          enum: [expected, received]
+          description: Defaults to received.
       required: [sourceId, amountCents]
 
     UpdateIncomeTransactionRequest:

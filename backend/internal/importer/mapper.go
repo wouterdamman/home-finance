@@ -612,6 +612,14 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 		slog.Info("period already closed, skipping close", "period_id", periodID, "month", month)
 		return true, nil
 	}
+	expected, err := ledger.ExpectedItems(ctx, dbTx, periodID)
+	if err != nil {
+		return false, fmt.Errorf("month %d: read expected transactions: %w", month, err)
+	}
+	if len(expected) > 0 {
+		return false, &ValidationError{Month: month,
+			Message: fmt.Sprintf("cannot close: %d expected transactions", len(expected))}
+	}
 
 	nextMonth, nextYear := month+1, year
 	if nextMonth > 12 {

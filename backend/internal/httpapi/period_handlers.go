@@ -110,8 +110,8 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 
 	// Copy itemized expense transactions (for categories marked itemized, autofill_actual, and include_in_template)
 	if _, err := q.Exec(ctx, `
-		INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date)
-		SELECT $1,t.category_id,t.amount_cents,t.description,make_date($3,$4,1)
+		INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date,status)
+		SELECT $1,t.category_id,t.amount_cents,t.description,make_date($3,$4,1),'expected'
 		FROM transactions t
 		WHERE t.period_id=$2
 		AND t.category_id IN (SELECT id FROM categories WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true)`,
@@ -140,8 +140,8 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 
 	// Copy itemized income transactions (for sources marked as itemized, autofill_actual, and include_in_template)
 	if _, err := q.Exec(ctx, `
-		INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date)
-		SELECT $1,it.source_id,it.amount_cents,it.description,make_date($3,$4,1)
+		INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date,status)
+		SELECT $1,it.source_id,it.amount_cents,it.description,make_date($3,$4,1),'expected'
 		FROM income_transactions it
 		WHERE it.period_id=$2
 		AND it.source_id IN (SELECT id FROM income_sources WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true)`,
@@ -516,6 +516,17 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	if status == "closed" {
 		Error(w, http.StatusConflict, "period_already_closed", "already closed")
+		return
+	}
+	expected, err := ledger.ExpectedItems(ctx, tx, id)
+	if err != nil {
+		dbError(w, "handleClosePeriod expected items", err)
+		return
+	}
+	if len(expected) > 0 {
+		ErrorWithDetails(w, http.StatusConflict, "expected_transactions",
+			fmt.Sprintf("cannot close: %d expected transactions must be marked paid or deleted first", len(expected)),
+			map[string]any{"items": expected})
 		return
 	}
 	carryYear, carryMonth := nextPeriodOf(periodYear, periodMonth)
@@ -1157,12 +1168,34 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var periodID int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT period_id FROM budget_lines WHERE id=$1`, id).Scan(&periodID); err != nil {
+	var categoryID *int64
+	var wasTracking bool
+	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, category_id, tracks_transactions FROM budget_lines WHERE id=$1`, id).
+		Scan(&periodID, &categoryID, &wasTracking); err != nil {
 		Error(w, http.StatusNotFound, "not_found", "budget line not found")
 		return
 	}
 	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
 		return
+	}
+	// Turning tracking off would hide expected line items that still have to
+	// be paid, so refuse while any exist for this line or its child categories.
+	if wasTracking && !body.TracksTransactions && categoryID != nil {
+		var hasExpected bool
+		if err := s.pool.QueryRow(r.Context(), `
+			SELECT EXISTS(
+				SELECT 1 FROM transactions t
+				JOIN category_rollup cr ON cr.member_id=t.category_id
+				WHERE t.period_id=$1 AND cr.category_id=$2 AND t.status='expected')`,
+			periodID, *categoryID).Scan(&hasExpected); err != nil {
+			dbError(w, "handleUpdateBudgetLine expected check", err)
+			return
+		}
+		if hasExpected {
+			Error(w, http.StatusConflict, "expected_transactions_present",
+				"cannot stop tracking transactions: this budget line has expected transactions")
+			return
+		}
 	}
 	if _, err := s.pool.Exec(r.Context(), `UPDATE budget_lines SET label=$2,amount_cents=$3,tracks_transactions=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.TracksTransactions, body.SortOrder); err != nil {
 		dbError(w, "handleUpdateBudgetLine", err)
@@ -1239,6 +1272,7 @@ func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) 
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		TxDate      *string `json:"txDate,omitempty"`
+		Status      string  `json:"status"`
 	}
 	var rows pgx.Rows
 	var err error
@@ -1246,9 +1280,9 @@ func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) 
 		// category_rollup so filtering by a parent category's id also returns
 		// its children's transactions — a budget line's "view transactions"
 		// drill-down should show everything that rolled into its total.
-		rows, err = s.pool.Query(r.Context(), `SELECT t.id,t.period_id,t.category_id,t.amount_cents,t.description,t.tx_date FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=$1 AND cr.category_id=$2 ORDER BY t.tx_date DESC NULLS LAST,t.id DESC`, periodID, *catID)
+		rows, err = s.pool.Query(r.Context(), `SELECT t.id,t.period_id,t.category_id,t.amount_cents,t.description,t.tx_date,t.status FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=$1 AND cr.category_id=$2 ORDER BY t.tx_date DESC NULLS LAST,t.id DESC`, periodID, *catID)
 	} else {
-		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,category_id,amount_cents,description,tx_date FROM transactions WHERE period_id=$1 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID)
+		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,category_id,amount_cents,description,tx_date,status FROM transactions WHERE period_id=$1 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID)
 	}
 	if err != nil {
 		dbError(w, "handleListTransactions", err)
@@ -1259,7 +1293,7 @@ func (s *Server) handleListTransactions(w http.ResponseWriter, r *http.Request) 
 	for rows.Next() {
 		var tx txRow
 		var d *time.Time
-		if err := rows.Scan(&tx.ID, &tx.PeriodID, &tx.CategoryID, &tx.AmountCents, &tx.Description, &d); err != nil {
+		if err := rows.Scan(&tx.ID, &tx.PeriodID, &tx.CategoryID, &tx.AmountCents, &tx.Description, &d, &tx.Status); err != nil {
 			dbError(w, "handleListTransactions scan", err)
 			return
 		}
@@ -1290,6 +1324,7 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		TxDate      *string `json:"txDate"`
+		Status      *string `json:"status"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -1299,14 +1334,20 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	status, ok := lineItemStatus(body.Status, "paid")
+	if !ok {
+		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or paid")
+		return
+	}
 	var id int64
 	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		periodID, body.CategoryID, body.AmountCents, body.Description, body.TxDate).Scan(&id); err != nil {
+		`INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date,status) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		periodID, body.CategoryID, body.AmountCents, body.Description, body.TxDate, status).Scan(&id); err != nil {
 		dbError(w, "handleCreateTransaction", err)
 		return
 	}
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate})
+	s.auditLog(r.Context(), "transaction.create", "transaction", id, map[string]any{"periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
 }
 
 func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request) {
@@ -1329,8 +1370,13 @@ func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var periodID int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT period_id FROM transactions WHERE id=$1`, id).Scan(&periodID); err != nil {
+	var status string
+	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, status FROM transactions WHERE id=$1`, id).Scan(&periodID, &status); err != nil {
 		Error(w, http.StatusNotFound, "not_found", "transaction not found")
+		return
+	}
+	if status != "expected" {
+		Error(w, http.StatusConflict, "transaction_paid", "paid transactions cannot be edited; mark it expected first")
 		return
 	}
 	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
@@ -1393,13 +1439,14 @@ func (s *Server) handleListIncomeTransactions(w http.ResponseWriter, r *http.Req
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		TxDate      *string `json:"txDate,omitempty"`
+		Status      string  `json:"status"`
 	}
 	var rows pgx.Rows
 	var err error
 	if sourceID != nil {
-		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,source_id,amount_cents,description,tx_date FROM income_transactions WHERE period_id=$1 AND source_id=$2 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID, *sourceID)
+		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,source_id,amount_cents,description,tx_date,status FROM income_transactions WHERE period_id=$1 AND source_id=$2 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID, *sourceID)
 	} else {
-		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,source_id,amount_cents,description,tx_date FROM income_transactions WHERE period_id=$1 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID)
+		rows, err = s.pool.Query(r.Context(), `SELECT id,period_id,source_id,amount_cents,description,tx_date,status FROM income_transactions WHERE period_id=$1 ORDER BY tx_date DESC NULLS LAST,id DESC`, periodID)
 	}
 	if err != nil {
 		dbError(w, "handleListIncomeTransactions", err)
@@ -1410,7 +1457,7 @@ func (s *Server) handleListIncomeTransactions(w http.ResponseWriter, r *http.Req
 	for rows.Next() {
 		var tx txRow
 		var d *time.Time
-		if err := rows.Scan(&tx.ID, &tx.PeriodID, &tx.SourceID, &tx.AmountCents, &tx.Description, &d); err != nil {
+		if err := rows.Scan(&tx.ID, &tx.PeriodID, &tx.SourceID, &tx.AmountCents, &tx.Description, &d, &tx.Status); err != nil {
 			dbError(w, "handleListIncomeTransactions scan", err)
 			return
 		}
@@ -1441,6 +1488,7 @@ func (s *Server) handleCreateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		TxDate      *string `json:"txDate"`
+		Status      *string `json:"status"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -1450,14 +1498,20 @@ func (s *Server) handleCreateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	status, ok := lineItemStatus(body.Status, "received")
+	if !ok {
+		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or received")
+		return
+	}
 	var id int64
 	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		periodID, body.SourceID, body.AmountCents, body.Description, body.TxDate).Scan(&id); err != nil {
+		`INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date,status) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		periodID, body.SourceID, body.AmountCents, body.Description, body.TxDate, status).Scan(&id); err != nil {
 		dbError(w, "handleCreateIncomeTransaction", err)
 		return
 	}
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate})
+	s.auditLog(r.Context(), "income_transaction.create", "income_transaction", id, map[string]any{"periodId": periodID, "sourceId": body.SourceID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
 }
 
 func (s *Server) handleUpdateIncomeTransaction(w http.ResponseWriter, r *http.Request) {
@@ -1480,8 +1534,13 @@ func (s *Server) handleUpdateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var periodID int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT period_id FROM income_transactions WHERE id=$1`, id).Scan(&periodID); err != nil {
+	var status string
+	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, status FROM income_transactions WHERE id=$1`, id).Scan(&periodID, &status); err != nil {
 		Error(w, http.StatusNotFound, "not_found", "transaction not found")
+		return
+	}
+	if status != "expected" {
+		Error(w, http.StatusConflict, "transaction_paid", "received transactions cannot be edited; mark it expected first")
 		return
 	}
 	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
@@ -1521,6 +1580,241 @@ func (s *Server) handleDeleteIncomeTransaction(w http.ResponseWriter, r *http.Re
 	}
 	s.auditLog(r.Context(), "income_transaction.delete", "income_transaction", id, map[string]any{"periodId": periodID, "sourceId": sourceID, "amountCents": amountCents, "description": description})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// lineItemStatus resolves the optional status on create. Omitted means the
+// settled state (paid/received); only "expected" or that state are accepted.
+func lineItemStatus(raw *string, settled string) (string, bool) {
+	if raw == nil {
+		return settled, true
+	}
+	if *raw == "expected" || *raw == settled {
+		return *raw, true
+	}
+	return "", false
+}
+
+// lineItemSpec describes one of the two itemized line-item tables so the
+// expected/settled transitions share one implementation.
+type lineItemSpec struct {
+	table          string // transactions | income_transactions
+	refCol         string // category_id | source_id
+	refKey         string // JSON key for refCol
+	entity         string // audit entity type
+	settled        string // paid | received
+	settledAction  string // audit action suffix for the settle transition
+	expectedAction string // audit action suffix for the expected transition
+}
+
+var expenseLineItem = lineItemSpec{
+	table: "transactions", refCol: "category_id", refKey: "categoryId", entity: "transaction",
+	settled: "paid", settledAction: "transaction.mark_paid", expectedAction: "transaction.mark_expected",
+}
+
+var incomeLineItem = lineItemSpec{
+	table: "income_transactions", refCol: "source_id", refKey: "sourceId", entity: "income_transaction",
+	settled: "received", settledAction: "income_transaction.mark_received", expectedAction: "income_transaction.mark_expected",
+}
+
+// statusChangeError is a refusal (not a database failure) from a status transition.
+type statusChangeError struct {
+	status int
+	code   string
+	msg    string
+}
+
+// lockPeriodForStatusChange takes a shared lock on the period row, which
+// serializes with handleClosePeriod's FOR UPDATE, and refuses a closed period
+// or a locked year. dateYear is the calendar year of a date being written (0 to skip).
+func lockPeriodForStatusChange(ctx context.Context, dbTx pgx.Tx, periodID int64, dateYear int) (*statusChangeError, error) {
+	var year int
+	var status string
+	err := dbTx.QueryRow(ctx, `SELECT year, status FROM periods WHERE id=$1 FOR SHARE`, periodID).Scan(&year, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &statusChangeError{http.StatusNotFound, "not_found", "period not found"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status == "closed" {
+		return &statusChangeError{http.StatusConflict, "period_closed", "period is closed"}, nil
+	}
+	years := []int{year}
+	if dateYear != 0 && dateYear != year {
+		years = append(years, dateYear)
+	}
+	for _, y := range years {
+		var locked bool
+		if err := dbTx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locked_years WHERE year=$1)`, y).Scan(&locked); err != nil {
+			return nil, err
+		}
+		if locked {
+			return &statusChangeError{http.StatusConflict, "year_locked", "year is locked"}, nil
+		}
+	}
+	return nil, nil
+}
+
+// lockLineItemPeriod resolves the period of a line item and runs the period gate on it.
+func lockLineItemPeriod(ctx context.Context, dbTx pgx.Tx, spec lineItemSpec, id int64, dateYear int) (*statusChangeError, error) {
+	var periodID int64
+	err := dbTx.QueryRow(ctx, fmt.Sprintf(`SELECT period_id FROM %s WHERE id=$1`, spec.table), id).Scan(&periodID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &statusChangeError{http.StatusNotFound, "not_found", "transaction not found"}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return lockPeriodForStatusChange(ctx, dbTx, periodID, dateYear)
+}
+
+func lineItemResponse(spec lineItemSpec, id, periodID, ref, amountCents int64, description string, txDate *time.Time, status string) map[string]any {
+	out := map[string]any{"id": id, "periodId": periodID, spec.refKey: ref, "amountCents": amountCents, "description": description, "txDate": nil, "status": status}
+	if txDate != nil {
+		out["txDate"] = txDate.Format("2006-01-02")
+	}
+	return out
+}
+
+// markLineItemSettled moves an expected line item to paid/received, setting its
+// date and optionally its amount.
+func (s *Server) markLineItemSettled(w http.ResponseWriter, r *http.Request, spec lineItemSpec) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	var body struct {
+		TxDate      *string `json:"txDate"`
+		AmountCents *int64  `json:"amountCents"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	if body.TxDate == nil {
+		Error(w, http.StatusBadRequest, "bad_request", "txDate is required")
+		return
+	}
+	txDate, err := time.Parse("2006-01-02", *body.TxDate)
+	if err != nil {
+		Error(w, http.StatusBadRequest, "bad_request", "txDate must be YYYY-MM-DD")
+		return
+	}
+	if body.AmountCents != nil {
+		if err := validateAmountCents(*body.AmountCents); err != nil {
+			Error(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+	}
+	ctx := r.Context()
+	dbTx, err := s.pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "db_error", "could not start transaction")
+		return
+	}
+	defer dbTx.Rollback(ctx)
+
+	refusal, err := lockLineItemPeriod(ctx, dbTx, spec, id, txDate.Year())
+	if err != nil {
+		dbError(w, "markLineItemSettled", err)
+		return
+	}
+	if refusal != nil {
+		Error(w, refusal.status, refusal.code, refusal.msg)
+		return
+	}
+
+	var periodID, ref, amountCents int64
+	var description, status string
+	var outDate *time.Time
+	err = dbTx.QueryRow(ctx, fmt.Sprintf(
+		`UPDATE %[1]s SET status=$2, tx_date=$3, amount_cents=COALESCE($4, amount_cents)
+		 WHERE id=$1 AND status='expected'
+		 RETURNING id, period_id, %[2]s, amount_cents, description, tx_date, status`, spec.table, spec.refCol),
+		id, spec.settled, txDate, body.AmountCents).
+		Scan(&id, &periodID, &ref, &amountCents, &description, &outDate, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		Error(w, http.StatusConflict, "already_"+spec.settled, "already "+spec.settled)
+		return
+	}
+	if err != nil {
+		dbError(w, "markLineItemSettled", err)
+		return
+	}
+	if err := dbTx.Commit(ctx); err != nil {
+		dbError(w, "markLineItemSettled commit", err)
+		return
+	}
+	s.auditLog(ctx, spec.settledAction, spec.entity, id, map[string]any{"periodId": periodID, "txDate": *body.TxDate, "amountCents": amountCents})
+	JSON(w, http.StatusOK, lineItemResponse(spec, id, periodID, ref, amountCents, description, outDate, status))
+}
+
+// markLineItemExpected moves a settled line item back to expected. Only allowed
+// while the period is open and the year unlocked.
+func (s *Server) markLineItemExpected(w http.ResponseWriter, r *http.Request, spec lineItemSpec) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	ctx := r.Context()
+	dbTx, err := s.pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "db_error", "could not start transaction")
+		return
+	}
+	defer dbTx.Rollback(ctx)
+
+	refusal, err := lockLineItemPeriod(ctx, dbTx, spec, id, 0)
+	if err != nil {
+		dbError(w, "markLineItemExpected", err)
+		return
+	}
+	if refusal != nil {
+		Error(w, refusal.status, refusal.code, refusal.msg)
+		return
+	}
+
+	var periodID, ref, amountCents int64
+	var description, status string
+	var outDate *time.Time
+	err = dbTx.QueryRow(ctx, fmt.Sprintf(
+		`UPDATE %[1]s SET status='expected'
+		 WHERE id=$1 AND status=$2
+		 RETURNING id, period_id, %[2]s, amount_cents, description, tx_date, status`, spec.table, spec.refCol),
+		id, spec.settled).
+		Scan(&id, &periodID, &ref, &amountCents, &description, &outDate, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		Error(w, http.StatusConflict, "already_expected", "already expected")
+		return
+	}
+	if err != nil {
+		dbError(w, "markLineItemExpected", err)
+		return
+	}
+	if err := dbTx.Commit(ctx); err != nil {
+		dbError(w, "markLineItemExpected commit", err)
+		return
+	}
+	s.auditLog(ctx, spec.expectedAction, spec.entity, id, map[string]any{"periodId": periodID, "amountCents": amountCents})
+	JSON(w, http.StatusOK, lineItemResponse(spec, id, periodID, ref, amountCents, description, outDate, status))
+}
+
+func (s *Server) handleMarkTransactionPaid(w http.ResponseWriter, r *http.Request) {
+	s.markLineItemSettled(w, r, expenseLineItem)
+}
+
+func (s *Server) handleMarkTransactionExpected(w http.ResponseWriter, r *http.Request) {
+	s.markLineItemExpected(w, r, expenseLineItem)
+}
+
+func (s *Server) handleMarkIncomeTransactionReceived(w http.ResponseWriter, r *http.Request) {
+	s.markLineItemSettled(w, r, incomeLineItem)
+}
+
+func (s *Server) handleMarkIncomeTransactionExpected(w http.ResponseWriter, r *http.Request) {
+	s.markLineItemExpected(w, r, incomeLineItem)
 }
 
 func (s *Server) handleListCategoryTransactionDescriptions(w http.ResponseWriter, r *http.Request) {

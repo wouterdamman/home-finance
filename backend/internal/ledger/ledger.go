@@ -29,3 +29,39 @@ func PeriodTotals(ctx context.Context, q Querier, periodID int64) (incomeCents, 
 	}
 	return incomeCents, expenseCents, nil
 }
+
+// ExpectedItem is a line item still marked expected in a period. A period
+// cannot close while any exist, so the close handlers report them back.
+type ExpectedItem struct {
+	Kind        string `json:"kind"` // "expense" or "income"
+	ID          int64  `json:"id"`
+	Name        string `json:"name"` // category or income source name
+	Description string `json:"description"`
+	AmountCents int64  `json:"amountCents"`
+}
+
+// ExpectedItems lists the expected expense and income line items of one period.
+func ExpectedItems(ctx context.Context, q Querier, periodID int64) ([]ExpectedItem, error) {
+	rows, err := q.Query(ctx, `
+		SELECT 'expense', t.id, c.name, t.description, t.amount_cents
+		FROM transactions t JOIN categories c ON c.id = t.category_id
+		WHERE t.period_id=$1 AND t.status='expected'
+		UNION ALL
+		SELECT 'income', it.id, s.name, it.description, it.amount_cents
+		FROM income_transactions it JOIN income_sources s ON s.id = it.source_id
+		WHERE it.period_id=$1 AND it.status='expected'
+		ORDER BY 1, 3, 2`, periodID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExpectedItem{}
+	for rows.Next() {
+		var it ExpectedItem
+		if err := rows.Scan(&it.Kind, &it.ID, &it.Name, &it.Description, &it.AmountCents); err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
