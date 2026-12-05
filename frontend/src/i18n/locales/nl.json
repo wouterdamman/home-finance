@@ -264,6 +264,7 @@
     "entry_interest": "Rente",
     "entry_adjustment": "Correctie",
     "entry_opening_balance": "Beginsaldo",
+    "depositsViaMonth": "Stortingen komen via de maand: een betaalde uitgave met deze pot als bestemming.",
     "target": "Spaardoel",
     "targetDate": "Streefdatum",
     "targetProgress": "{{percent}}% van doel",

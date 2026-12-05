@@ -946,7 +946,12 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.EntryType {
-	case "withdrawal", "deposit", "interest", "adjustment", "opening_balance":
+	case "deposit":
+		// Deposits reach a pot only through a month: a paid transaction with a
+		// pot destination owns its deposit row (see ledger.SyncTransactionLedger).
+		Error(w, http.StatusBadRequest, "deposit_via_month", "Pot deposits are entered as transactions in the month")
+		return
+	case "withdrawal", "interest", "adjustment", "opening_balance":
 	default:
 		Error(w, http.StatusBadRequest, "bad_request", "invalid entry_type")
 		return

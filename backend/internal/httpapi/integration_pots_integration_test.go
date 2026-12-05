@@ -423,3 +423,28 @@ func TestIntegrationPots(t *testing.T) {
 	// A kids-only token cannot read pots, and a pots token cannot read kids.
 	tkGet(t, srv.URL, "/api/integrations/v1/kids", tok.Token, http.StatusForbidden)
 }
+
+// Manual pot deposits are refused: a pot is filled only by a paid transaction
+// in the month (ledger.SyncTransactionLedger). This file owns the year 2065.
+func TestPotManualDepositRefused(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	potID := createTestPot(t, pool, "ZTest Pot Deposit Refused 2065", "normal", 902)
+
+	resp := c.do(http.MethodPost, "/api/pots/"+strconv.FormatInt(potID, 10)+"/entries", map[string]any{
+		"entryType": "deposit", "amountCents": 500, "description": "ZTest deposit", "entryDate": "2065-03-10",
+	})
+	expectErrorResp(t, c, resp, http.StatusBadRequest, "deposit_via_month")
+	if n := bwCount(t, pool, `SELECT count(*) FROM pot_ledger WHERE pot_id=$1 AND entry_type='deposit'`, potID); n != 0 {
+		t.Fatalf("deposit rows after refused deposit = %d, want 0", n)
+	}
+
+	// A withdrawal on the same pot still goes through the same endpoint.
+	resp = c.do(http.MethodPost, "/api/pots/"+strconv.FormatInt(potID, 10)+"/entries", map[string]any{
+		"entryType": "withdrawal", "amountCents": 100, "description": "ZTest withdrawal", "entryDate": "2065-03-11",
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("withdrawal: want 201, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+}

@@ -36,10 +36,13 @@ const ENTRY_TYPE_COLORS: Record<string, string> = {
   opening_balance: 'gray',
 }
 
-// Every manual entry type: all of them stay editable once booked. The booking
-// form offers the same list, except opening_balance once the pot has entries
+// Every manual entry type: all of them stay editable once booked, so old manual
+// deposits keep working. Deposits reach a pot only through a month (a paid
+// transaction with this pot as destination), so new entries never offer
+// 'deposit'. opening_balance is dropped from the form once the pot has entries
 // (see bookableEntryTypes below).
 const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'interest', 'adjustment', 'opening_balance']
+const NEW_ENTRY_TYPES = ['withdrawal', 'interest', 'adjustment', 'opening_balance']
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
@@ -70,10 +73,10 @@ export default function PotDetail() {
   const updateEntry = useUpdatePotEntry()
   const deleteEntry = useDeletePotEntry()
 
-  const [entryType, setEntryType] = useState<string | null>('deposit')
-  // Once the ledger has entries an opening balance is no longer bookable: fall back to a deposit.
+  const [entryType, setEntryType] = useState<string | null>('withdrawal')
+  // Once the ledger has entries an opening balance is no longer bookable: fall back to a withdrawal.
   useEffect(() => {
-    if (ledger && ledger.length > 0) setEntryType((current) => (current === 'opening_balance' ? 'deposit' : current))
+    if (ledger && ledger.length > 0) setEntryType((current) => (current === 'opening_balance' ? 'withdrawal' : current))
   }, [ledger])
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
@@ -94,7 +97,7 @@ export default function PotDetail() {
   const entries = ledger ?? []
   // An opening balance can only start an empty ledger (the server answers 409 otherwise).
   const canOpenBalance = entries.length === 0
-  const bookableEntryTypes = canOpenBalance ? MANUAL_ENTRY_TYPES : MANUAL_ENTRY_TYPES.filter((v) => v !== 'opening_balance')
+  const bookableEntryTypes = canOpenBalance ? NEW_ENTRY_TYPES : NEW_ENTRY_TYPES.filter((v) => v !== 'opening_balance')
   const currentBalance = entries.length > 0 ? entries[entries.length - 1].runningBalance : 0
 
   const openBookPeriods = (bookYearPeriods ?? []).filter((p) => p.status === 'open')
@@ -213,6 +216,7 @@ export default function PotDetail() {
           <Text fw={600} size="sm">{t('pots.ledger')}</Text>
           <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setAddSheetOpen(true)}>{t('pots.booking')}</Button>
         </Group>
+        <Text size="xs" c="dimmed" mb="xs">{t('pots.depositsViaMonth')}</Text>
 
         {entries.length === 0 ? (
           <EmptyState message={t('pots.noEntries')} />
@@ -260,6 +264,7 @@ export default function PotDetail() {
         )}
 
         <BottomSheet opened={addSheetOpen} onClose={() => setAddSheetOpen(false)} title={t('pots.booking')}>
+          <Text size="xs" c="dimmed">{t('pots.depositsViaMonth')}</Text>
           <Select
             label={t('pots.type')}
             data={bookableEntryTypes.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}

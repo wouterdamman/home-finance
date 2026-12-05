@@ -2290,7 +2290,7 @@ paths:
     post:
       operationId: createPotEntry
       tags: [Pots]
-      summary: Adds a manual ledger entry (withdrawal/deposit/interest/adjustment/opening_balance) to a pot. Withdrawal amounts are coerced negative. Interest must be positive and cannot be booked into a period. An opening_balance can only be created while the pot has no ledger rows (409 opening_balance_exists). The response carries the resolved entryDate - today's date when the request omitted it.
+      summary: Adds a manual ledger entry (withdrawal/interest/adjustment/opening_balance) to a pot. Manual deposits are refused (400 deposit_via_month): pot deposits are entered as transactions in the month. Withdrawal amounts are coerced negative. Interest must be positive and cannot be booked into a period. An opening_balance can only be created while the pot has no ledger rows (409 opening_balance_exists). The response carries the resolved entryDate - today's date when the request omitted it.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -2307,7 +2307,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PotEntryCreated"
         "400":
-          description: "Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD. An interest amount must be positive; periodId is only allowed for withdrawals."
+          description: "Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD. `deposit_via_month` for entryType=deposit. An interest amount must be positive; periodId is only allowed for withdrawals."
           content:
             application/json:
               schema:
@@ -5154,7 +5154,8 @@ components:
       properties:
         entryType:
           type: string
-          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
+          enum: [withdrawal, interest, adjustment, opening_balance]
+          description: deposit is refused (400 deposit_via_month); pot deposits come from transactions in the month.
         amountCents:
           type: integer
           format: int64
