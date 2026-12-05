@@ -252,13 +252,17 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 		// a kid destination owns its deposit row (see ledger.SyncTransactionLedger).
 		Error(w, http.StatusBadRequest, "deposit_via_month", "Kid deposits are entered as transactions in the month")
 		return
-	case "opening_balance", "withdrawal", "adjustment":
+	case "opening_balance", "withdrawal", "interest", "adjustment":
 	default:
 		Error(w, http.StatusBadRequest, "bad_request", "invalid entry_type")
 		return
 	}
 	if body.EntryType == "withdrawal" && body.AmountCents > 0 {
 		body.AmountCents = -body.AmountCents
+	}
+	if body.EntryType == "interest" && body.AmountCents <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
 	}
 	if err := validateSignedAmountCents(body.AmountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -282,6 +286,17 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	}
 	if !isYearWritable(r.Context(), s.pool, w, year) {
 		return
+	}
+	if body.EntryType == "opening_balance" {
+		var hasRows bool
+		if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM kid_savings_ledger WHERE kid_id=$1)`, kidID).Scan(&hasRows); err != nil {
+			dbError(w, "createKidLedgerEntry openingBalance", err)
+			return
+		}
+		if hasRows {
+			Error(w, http.StatusConflict, "opening_balance_exists", "an opening balance can only be entered while the kid has no savings entries")
+			return
+		}
 	}
 	var id int64
 	var storedDate time.Time
@@ -340,6 +355,10 @@ func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	amount := body.AmountCents
 	if entryType == "withdrawal" && amount > 0 {
 		amount = -amount
+	}
+	if entryType == "interest" && amount <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
 	}
 	if err := validateSignedAmountCents(amount); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())

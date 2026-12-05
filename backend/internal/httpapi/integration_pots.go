@@ -20,11 +20,12 @@ type potPeriod struct {
 	WithdrawalsCents  int64 `json:"withdrawalsCents"`
 	CarryoverOutCents int64 `json:"carryoverOutCents"`
 	AdjustmentsCents  int64 `json:"adjustmentsCents"`
+	InterestCents     int64 `json:"interestCents"`
 	NetCents          int64 `json:"netCents"`
 }
 
 func (p *potPeriod) setNet() {
-	p.NetCents = p.AllocationsCents + p.DepositsCents - p.WithdrawalsCents - p.CarryoverOutCents + p.AdjustmentsCents
+	p.NetCents = p.AllocationsCents + p.DepositsCents + p.InterestCents - p.WithdrawalsCents - p.CarryoverOutCents + p.AdjustmentsCents
 }
 
 type potFlows struct {
@@ -34,6 +35,7 @@ type potFlows struct {
 	WithdrawalsCents    int64     `json:"withdrawalsCents"`
 	CarryoverOutCents   int64     `json:"carryoverOutCents"`
 	AdjustmentsCents    int64     `json:"adjustmentsCents"`
+	InterestCents       int64     `json:"interestCents"`
 	ThisMonth           potPeriod `json:"thisMonth"`
 	ThisYear            potPeriod `json:"thisYear"`
 }
@@ -166,20 +168,23 @@ func (s *Server) queryPotFlows(ctx context.Context, potID int64, now time.Time) 
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'withdrawal'), 0)::BIGINT,
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'carryover_out'), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'adjustment'), 0)::BIGINT,
+		  COALESCE(SUM(a) FILTER (WHERE t = 'interest'), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'allocation' AND y = $2 AND m = $3), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'deposit' AND y = $2 AND m = $3), 0)::BIGINT,
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'withdrawal' AND y = $2 AND m = $3), 0)::BIGINT,
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'carryover_out' AND y = $2 AND m = $3), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'adjustment' AND y = $2 AND m = $3), 0)::BIGINT,
+		  COALESCE(SUM(a) FILTER (WHERE t = 'interest' AND y = $2 AND m = $3), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'allocation' AND y = $2), 0)::BIGINT,
 		  COALESCE(SUM(a) FILTER (WHERE t = 'deposit' AND y = $2), 0)::BIGINT,
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'withdrawal' AND y = $2), 0)::BIGINT,
 		  COALESCE(-SUM(a) FILTER (WHERE t = 'carryover_out' AND y = $2), 0)::BIGINT,
-		  COALESCE(SUM(a) FILTER (WHERE t = 'adjustment' AND y = $2), 0)::BIGINT
+		  COALESCE(SUM(a) FILTER (WHERE t = 'adjustment' AND y = $2), 0)::BIGINT,
+		  COALESCE(SUM(a) FILTER (WHERE t = 'interest' AND y = $2), 0)::BIGINT
 		FROM l`, potID, n.Year(), int(n.Month())).Scan(
-		&bal, &f.OpeningBalanceCents, &f.AllocationsCents, &f.DepositsCents, &f.WithdrawalsCents, &f.CarryoverOutCents, &f.AdjustmentsCents,
-		&f.ThisMonth.AllocationsCents, &f.ThisMonth.DepositsCents, &f.ThisMonth.WithdrawalsCents, &f.ThisMonth.CarryoverOutCents, &f.ThisMonth.AdjustmentsCents,
-		&f.ThisYear.AllocationsCents, &f.ThisYear.DepositsCents, &f.ThisYear.WithdrawalsCents, &f.ThisYear.CarryoverOutCents, &f.ThisYear.AdjustmentsCents)
+		&bal, &f.OpeningBalanceCents, &f.AllocationsCents, &f.DepositsCents, &f.WithdrawalsCents, &f.CarryoverOutCents, &f.AdjustmentsCents, &f.InterestCents,
+		&f.ThisMonth.AllocationsCents, &f.ThisMonth.DepositsCents, &f.ThisMonth.WithdrawalsCents, &f.ThisMonth.CarryoverOutCents, &f.ThisMonth.AdjustmentsCents, &f.ThisMonth.InterestCents,
+		&f.ThisYear.AllocationsCents, &f.ThisYear.DepositsCents, &f.ThisYear.WithdrawalsCents, &f.ThisYear.CarryoverOutCents, &f.ThisYear.AdjustmentsCents, &f.ThisYear.InterestCents)
 	if err != nil {
 		return 0, f, err
 	}

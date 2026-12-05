@@ -130,7 +130,8 @@ See `README.md` for full stack details.
   only when there is no period: imported allocations all carry the same meaningless import date,
   so `entry_date` alone is not a usable time axis. Its `inflow`/`outflow` maps always carry their
   natural sign, and an `adjustment` is classified by its own sign rather than lumped into
-  outflow — a positive correction is money arriving.
+  outflow — a positive correction is money arriving. `interest` (yearly bank interest, always
+  positive) is inflow. `opening_balance` can only be created on an empty pot/kid ledger.
 
 - The xlsx export checks its writes through the `cellWriter` wrapper in `export_handlers.go`
   instead of discarding every `SetCellValue` error. Keep using it for new cells: the whole point

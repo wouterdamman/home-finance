@@ -26023,6 +26023,76 @@
    "amountCents": -19565,
    "description": "Opname kinderbijslag",
    "date": "2026-10-01"
+  },
+  {
+   "pot": "Verbouwing",
+   "entryType": "interest",
+   "amountCents": 9500,
+   "description": "Rente 2024",
+   "date": "2025-01-02"
+  },
+  {
+   "pot": "Verbouwing",
+   "entryType": "interest",
+   "amountCents": 14200,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "pot": "Buffer",
+   "entryType": "interest",
+   "amountCents": 2600,
+   "description": "Rente 2024",
+   "date": "2025-01-02"
+  },
+  {
+   "pot": "Buffer",
+   "entryType": "interest",
+   "amountCents": 4100,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "pot": "Tuin",
+   "entryType": "interest",
+   "amountCents": 900,
+   "description": "Rente 2024",
+   "date": "2025-01-02"
+  },
+  {
+   "pot": "Tuin",
+   "entryType": "interest",
+   "amountCents": 1500,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "pot": "Sparen kinderen",
+   "entryType": "interest",
+   "amountCents": 150,
+   "description": "Rente 2024",
+   "date": "2025-01-02"
+  },
+  {
+   "pot": "Sparen kinderen",
+   "entryType": "interest",
+   "amountCents": 210,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "pot": "Kinderbijslag-stalling",
+   "entryType": "interest",
+   "amountCents": 300,
+   "description": "Rente 2024",
+   "date": "2025-01-02"
+  },
+  {
+   "pot": "Kinderbijslag-stalling",
+   "entryType": "interest",
+   "amountCents": 450,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
   }
  ],
  "kidLedger": [
@@ -26113,6 +26183,30 @@
    "amountCents": 43930,
    "description": "Correctie",
    "date": "2025-12-25"
+  },
+  {
+   "kid": "Noor",
+   "owner": "theirs",
+   "entryType": "interest",
+   "amountCents": 310,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "kid": "Daan",
+   "owner": "theirs",
+   "entryType": "interest",
+   "amountCents": 180,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
+  },
+  {
+   "kid": "Sem",
+   "owner": "theirs",
+   "entryType": "interest",
+   "amountCents": 690,
+   "description": "Rente 2025",
+   "date": "2026-01-02"
   }
  ]
 }

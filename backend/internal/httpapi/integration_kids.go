@@ -16,6 +16,7 @@ type kidPeriod struct {
 	DepositsCents    int64 `json:"depositsCents"`
 	WithdrawalsCents int64 `json:"withdrawalsCents"`
 	AdjustmentsCents int64 `json:"adjustmentsCents"`
+	InterestCents    int64 `json:"interestCents"`
 	NetCents         int64 `json:"netCents"`
 }
 
@@ -24,6 +25,7 @@ type kidFlows struct {
 	DepositsCents       int64     `json:"depositsCents"`
 	WithdrawalsCents    int64     `json:"withdrawalsCents"`
 	AdjustmentsCents    int64     `json:"adjustmentsCents"`
+	InterestCents       int64     `json:"interestCents"`
 	ThisMonth           kidPeriod `json:"thisMonth"`
 	ThisYear            kidPeriod `json:"thisYear"`
 }
@@ -80,12 +82,15 @@ func (s *Server) querySubPots(ctx context.Context, kidID int64, now time.Time) (
 		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'deposit'), 0)::BIGINT,
 		  COALESCE(-SUM(amount_cents) FILTER (WHERE entry_type = 'withdrawal'), 0)::BIGINT,
 		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'adjustment'), 0)::BIGINT,
+		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'interest'), 0)::BIGINT,
 		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'deposit' AND entry_date >= $2 AND entry_date < $3), 0)::BIGINT,
 		  COALESCE(-SUM(amount_cents) FILTER (WHERE entry_type = 'withdrawal' AND entry_date >= $2 AND entry_date < $3), 0)::BIGINT,
 		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'adjustment' AND entry_date >= $2 AND entry_date < $3), 0)::BIGINT,
+		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'interest' AND entry_date >= $2 AND entry_date < $3), 0)::BIGINT,
 		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'deposit' AND entry_date >= $4 AND entry_date < $5), 0)::BIGINT,
 		  COALESCE(-SUM(amount_cents) FILTER (WHERE entry_type = 'withdrawal' AND entry_date >= $4 AND entry_date < $5), 0)::BIGINT,
-		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'adjustment' AND entry_date >= $4 AND entry_date < $5), 0)::BIGINT
+		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'adjustment' AND entry_date >= $4 AND entry_date < $5), 0)::BIGINT,
+		  COALESCE(SUM(amount_cents) FILTER (WHERE entry_type = 'interest' AND entry_date >= $4 AND entry_date < $5), 0)::BIGINT
 		FROM kid_savings_ledger
 		WHERE kid_id = $1
 		GROUP BY owner`, kidID, b.monthStart, b.nextMonthStart, b.yearStart, b.nextYearStart)
@@ -97,13 +102,13 @@ func (s *Server) querySubPots(ctx context.Context, kidID int64, now time.Time) (
 		var owner string
 		var bal int64
 		var f kidFlows
-		if err := rows.Scan(&owner, &bal, &f.OpeningBalanceCents, &f.DepositsCents, &f.WithdrawalsCents, &f.AdjustmentsCents,
-			&f.ThisMonth.DepositsCents, &f.ThisMonth.WithdrawalsCents, &f.ThisMonth.AdjustmentsCents,
-			&f.ThisYear.DepositsCents, &f.ThisYear.WithdrawalsCents, &f.ThisYear.AdjustmentsCents); err != nil {
+		if err := rows.Scan(&owner, &bal, &f.OpeningBalanceCents, &f.DepositsCents, &f.WithdrawalsCents, &f.AdjustmentsCents, &f.InterestCents,
+			&f.ThisMonth.DepositsCents, &f.ThisMonth.WithdrawalsCents, &f.ThisMonth.AdjustmentsCents, &f.ThisMonth.InterestCents,
+			&f.ThisYear.DepositsCents, &f.ThisYear.WithdrawalsCents, &f.ThisYear.AdjustmentsCents, &f.ThisYear.InterestCents); err != nil {
 			return nil, err
 		}
-		f.ThisMonth.NetCents = f.ThisMonth.DepositsCents - f.ThisMonth.WithdrawalsCents + f.ThisMonth.AdjustmentsCents
-		f.ThisYear.NetCents = f.ThisYear.DepositsCents - f.ThisYear.WithdrawalsCents + f.ThisYear.AdjustmentsCents
+		f.ThisMonth.NetCents = f.ThisMonth.DepositsCents + f.ThisMonth.InterestCents - f.ThisMonth.WithdrawalsCents + f.ThisMonth.AdjustmentsCents
+		f.ThisYear.NetCents = f.ThisYear.DepositsCents + f.ThisYear.InterestCents - f.ThisYear.WithdrawalsCents + f.ThisYear.AdjustmentsCents
 		if p := pots[owner]; p != nil {
 			p.BalanceCents, p.kidFlows = bal, f
 		}
@@ -139,13 +144,14 @@ func (s *Server) querySubPots(ctx context.Context, kidID int64, now time.Time) (
 func combineFlows(a, b kidFlows) kidFlows {
 	add := func(x, y kidPeriod) kidPeriod {
 		return kidPeriod{x.DepositsCents + y.DepositsCents, x.WithdrawalsCents + y.WithdrawalsCents,
-			x.AdjustmentsCents + y.AdjustmentsCents, x.NetCents + y.NetCents}
+			x.AdjustmentsCents + y.AdjustmentsCents, x.InterestCents + y.InterestCents, x.NetCents + y.NetCents}
 	}
 	return kidFlows{
 		OpeningBalanceCents: a.OpeningBalanceCents + b.OpeningBalanceCents,
 		DepositsCents:       a.DepositsCents + b.DepositsCents,
 		WithdrawalsCents:    a.WithdrawalsCents + b.WithdrawalsCents,
 		AdjustmentsCents:    a.AdjustmentsCents + b.AdjustmentsCents,
+		InterestCents:       a.InterestCents + b.InterestCents,
 		ThisMonth:           add(a.ThisMonth, b.ThisMonth),
 		ThisYear:            add(a.ThisYear, b.ThisYear),
 	}

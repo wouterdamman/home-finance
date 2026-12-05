@@ -2904,7 +2904,7 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 	// period_id, which is the real time axis — their entry_date is often a
 	// meaningless import artifact (real data has every allocation row
 	// sharing one date). Only manual entries with no period_id
-	// (deposit/withdrawal/adjustment/opening_balance entered outside the
+	// (deposit/withdrawal/interest/adjustment/opening_balance entered outside the
 	// close flow) fall back to their own entry_date.
 	ledgerRows, err := s.pool.Query(ctx, `
 		SELECT pl.pot_id,
@@ -2947,7 +2947,7 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 		}
 		delta[pk][potID] += cents
 		switch entryType {
-		case "allocation", "deposit":
+		case "allocation", "deposit", "interest":
 			inflow[pk][potID] += cents
 		case "withdrawal", "carryover_out":
 			outflow[pk][potID] += cents

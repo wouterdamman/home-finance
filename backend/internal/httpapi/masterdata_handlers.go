@@ -946,7 +946,7 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.EntryType {
-	case "withdrawal", "deposit", "adjustment", "opening_balance":
+	case "withdrawal", "deposit", "interest", "adjustment", "opening_balance":
 	default:
 		Error(w, http.StatusBadRequest, "bad_request", "invalid entry_type")
 		return
@@ -1011,6 +1011,10 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 	if entryType == "withdrawal" && amountCents > 0 {
 		amountCents = -amountCents
 	}
+	if entryType == "interest" && amountCents <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
+	}
 	if err := validateSignedAmountCents(amountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -1047,6 +1051,17 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 	}
 	if !isYearWritable(ctx, s.pool, w, year) {
 		return
+	}
+	if entryType == "opening_balance" {
+		var hasRows bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pot_ledger WHERE pot_id=$1)`, potID).Scan(&hasRows); err != nil {
+			dbError(w, "createPotEntry openingBalance", err)
+			return
+		}
+		if hasRows {
+			Error(w, http.StatusConflict, "opening_balance_exists", "an opening balance can only be entered while the pot has no ledger entries")
+			return
+		}
 	}
 	var id int64
 	var storedDate time.Time
@@ -1108,6 +1123,10 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 	amount := body.AmountCents
 	if entryType == "withdrawal" && amount > 0 {
 		amount = -amount
+	}
+	if entryType == "interest" && amount <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
 	}
 	if err := validateSignedAmountCents(amount); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())

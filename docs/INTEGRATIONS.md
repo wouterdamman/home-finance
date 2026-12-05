@@ -363,7 +363,7 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 |---|---|---|---|---|
 | `owner` | string | | `"ours"` or `"theirs"`. | `"ours"` |
 | `balanceCents` | integer | cents | Current balance of this sub-pot (sum of all its entries). | `87500` |
-| *(Flows fields)* | | | `openingBalanceCents`, `depositsCents`, `withdrawalsCents`, `adjustmentsCents`, `thisMonth`, `thisYear`, flattened into the sub-pot object. See Flows. | |
+| *(Flows fields)* | | | `openingBalanceCents`, `depositsCents`, `withdrawalsCents`, `adjustmentsCents`, `interestCents`, `thisMonth`, `thisYear`, flattened into the sub-pot object. See Flows. | |
 | `lastEntry` | LastEntry or `null` | | Most recent entry in this sub-pot; `null` when it has none. | |
 
 **Flows**
@@ -374,10 +374,11 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `depositsCents` | integer | cents | Sum of deposits (positive). | `7500` |
 | `withdrawalsCents` | integer | cents | Sum of withdrawals as a **positive magnitude**. | `3500` |
 | `adjustmentsCents` | integer | cents | Sum of adjustments. **Signed** (a correction can be negative). | `0` |
+| `interestCents` | integer | cents | Sum of bank interest (`interest` entries, positive). Counts as inflow. | `0` |
 | `thisMonth` | Period | | Entries dated in the current calendar month (Europe/Amsterdam). | |
 | `thisYear` | Period | | Entries dated in the current calendar year (Europe/Amsterdam). | |
 
-Invariant: `openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents == balanceCents`
+Invariant: `openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents == balanceCents`
 (for `combined`, equal to `totalCents`).
 
 **Period**
@@ -387,7 +388,8 @@ Invariant: `openingBalanceCents + depositsCents - withdrawalsCents + adjustments
 | `depositsCents` | integer | cents | Deposits in the period (positive). | `2500` |
 | `withdrawalsCents` | integer | cents | Withdrawals in the period, as a **positive magnitude**. | `0` |
 | `adjustmentsCents` | integer | cents | Adjustments in the period (signed). | `0` |
-| `netCents` | integer | cents | `depositsCents - withdrawalsCents + adjustmentsCents`. Can be negative. | `2500` |
+| `interestCents` | integer | cents | Interest in the period (positive). | `0` |
+| `netCents` | integer | cents | `depositsCents + interestCents - withdrawalsCents + adjustmentsCents`. Can be negative. | `2500` |
 
 The opening balance is never part of a period. See [Concepts](#5-concepts).
 
@@ -404,7 +406,7 @@ The opening balance is never part of a period. See [Concepts](#5-concepts).
 | Field | Type | Unit | Meaning | Example |
 |---|---|---|---|---|
 | `date` | string | `YYYY-MM-DD` | The entry date. Latest by date, then by creation order. | `"2026-11-02"` |
-| `type` | string | | `opening_balance`, `deposit`, `withdrawal` or `adjustment`. | `"deposit"` |
+| `type` | string | | `opening_balance`, `deposit`, `withdrawal`, `interest` or `adjustment`. | `"deposit"` |
 | `owner` | string | | `"ours"` or `"theirs"`. | `"ours"` |
 | `amountCents` | integer | cents | **Signed** ledger amount: withdrawals are negative here (e.g. `-3500`), unlike the positive `withdrawalsCents` magnitudes elsewhere. | `2500` |
 
@@ -624,10 +626,11 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `withdrawalsCents` | integer | cents | Sum of withdrawals as a **positive magnitude**. | `50000` |
 | `carryoverOutCents` | integer | cents | Sum of `carryover_out` entries as a **positive magnitude**. Only ever non-zero for the carryover pot. | `0` |
 | `adjustmentsCents` | integer | cents | Sum of adjustments. **Signed** (a correction can be negative). | `-5000` |
+| `interestCents` | integer | cents | Sum of bank interest (`interest` entries, positive). Counts as inflow, like a deposit. | `0` |
 | `thisMonth` | PotPeriod | | Entries belonging to the current calendar month (Europe/Amsterdam). See [Period bucketing](#period-bucketing-for-pots). | |
 | `thisYear` | PotPeriod | | Entries belonging to the current calendar year (Europe/Amsterdam). | |
 
-Invariant: `openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents`.
+Invariant: `openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents`.
 
 **PotPeriod**
 
@@ -638,7 +641,8 @@ Invariant: `openingBalanceCents + allocationsCents + depositsCents - withdrawals
 | `withdrawalsCents` | integer | cents | Withdrawals in the period, as a **positive magnitude**. | `0` |
 | `carryoverOutCents` | integer | cents | Carryover-out in the period, as a **positive magnitude**. | `0` |
 | `adjustmentsCents` | integer | cents | Adjustments in the period (signed). | `0` |
-| `netCents` | integer | cents | `allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents`. Can be negative. | `5000` |
+| `interestCents` | integer | cents | Interest in the period (positive). | `0` |
+| `netCents` | integer | cents | `allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents`. Can be negative. | `5000` |
 
 The opening balance is never part of a period.
 
@@ -670,7 +674,7 @@ Which period is used is explained under [Split reference period](#split-referenc
 | Field | Type | Unit | Meaning | Example |
 |---|---|---|---|---|
 | `date` | string | `YYYY-MM-DD` | The entry date. Latest by date, then by creation order. | `"2026-11-02"` |
-| `type` | string | | `opening_balance`, `allocation`, `deposit`, `withdrawal`, `carryover_out` or `adjustment`. | `"deposit"` |
+| `type` | string | | `opening_balance`, `allocation`, `deposit`, `interest`, `withdrawal`, `carryover_out` or `adjustment`. | `"deposit"` |
 | `amountCents` | integer | cents | **Signed** ledger amount: withdrawals and carryover-out are negative here (e.g. `-45000`), unlike the positive `withdrawalsCents` and `carryoverOutCents` magnitudes elsewhere. | `5000` |
 
 There is deliberately no description and no id.
@@ -944,7 +948,7 @@ The kid's total is the sum of both.
 For each sub-pot (and for `combined`):
 
 ```
-openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents == balance
+openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents == balance
 ```
 
 `withdrawalsCents` is reported as a **positive magnitude** and is subtracted. Adjustments are
@@ -970,7 +974,7 @@ minus the balance reported from the bank. Zero means ledger and bank agree. It i
 For every pot:
 
 ```
-openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents
+openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents
 ```
 
 `withdrawalsCents` and `carryoverOutCents` are reported as **positive magnitudes** and are

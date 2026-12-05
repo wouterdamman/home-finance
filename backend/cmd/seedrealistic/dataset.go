@@ -350,7 +350,7 @@ func (ds *Dataset) Validate() []string {
 			add("pot ledger row on carryover pot %q; carryover rows come from close", pl.Pot)
 		}
 		checkSignedEntry(&p, "pot ledger "+pl.Pot, pl.EntryType, pl.AmountCents,
-			[]string{"deposit", "withdrawal", "adjustment", "opening_balance"})
+			[]string{"deposit", "withdrawal", "interest", "adjustment", "opening_balance"})
 		checkDate(&p, "pot ledger "+pl.Pot, pl.Date)
 	}
 	for _, kl := range ds.KidLedger {
@@ -361,7 +361,7 @@ func (ds *Dataset) Validate() []string {
 			add("kid ledger %q: owner %q must be ours or theirs", kl.Kid, kl.Owner)
 		}
 		checkSignedEntry(&p, "kid ledger "+kl.Kid, kl.EntryType, kl.AmountCents,
-			[]string{"opening_balance", "deposit", "withdrawal", "adjustment"})
+			[]string{"opening_balance", "deposit", "withdrawal", "interest", "adjustment"})
 		checkDate(&p, "kid ledger "+kl.Kid, kl.Date)
 	}
 	return p
@@ -451,8 +451,8 @@ func checkDate(p *[]string, where, date string) {
 	}
 }
 
-// checkSignedEntry enforces the storage sign convention: deposits and opening
-// balances are positive, withdrawals negative, and the entry type is known.
+// checkSignedEntry enforces the storage sign convention: deposits, interest and
+// opening balances are positive, withdrawals negative, and the entry type is known.
 func checkSignedEntry(p *[]string, where, entryType string, amount int64, allowed []string) {
 	ok := false
 	for _, a := range allowed {
@@ -469,5 +469,7 @@ func checkSignedEntry(p *[]string, where, entryType string, amount int64, allowe
 		*p = append(*p, fmt.Sprintf("%s: withdrawal of %d must be negative", where, amount))
 	case entryType == "deposit" && amount <= 0:
 		*p = append(*p, fmt.Sprintf("%s: deposit of %d must be positive", where, amount))
+	case entryType == "interest" && amount <= 0:
+		*p = append(*p, fmt.Sprintf("%s: interest of %d must be positive", where, amount))
 	}
 }

@@ -2290,7 +2290,7 @@ paths:
     post:
       operationId: createPotEntry
       tags: [Pots]
-      summary: Adds a manual ledger entry (withdrawal/deposit/adjustment/opening_balance) to a pot. Withdrawal amounts are coerced negative. The response carries the resolved entryDate - today's date when the request omitted it.
+      summary: Adds a manual ledger entry (withdrawal/deposit/interest/adjustment/opening_balance) to a pot. Withdrawal amounts are coerced negative. Interest must be positive and cannot be booked into a period. An opening_balance can only be created while the pot has no ledger rows (409 opening_balance_exists). The response carries the resolved entryDate - today's date when the request omitted it.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -2307,7 +2307,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PotEntryCreated"
         "400":
-          description: Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD.
+          description: "Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD. An interest amount must be positive; periodId is only allowed for withdrawals."
           content:
             application/json:
               schema:
@@ -2319,7 +2319,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked. `period_closed` or `invalid_pot`: with periodId, the period is closed, or the pot is the carryover pot or archived."
+          description: "`year_locked`: the entry's calendar year is locked. `period_closed` or `invalid_pot`: with periodId, the period is closed, or the pot is the carryover pot or archived. `opening_balance_exists`: an opening balance was requested but the pot already has ledger rows."
           content:
             application/json:
               schema:
@@ -3114,7 +3114,7 @@ paths:
     post:
       operationId: createKidLedgerEntry
       tags: [Kids]
-      summary: Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. Manual deposits are refused (400 deposit_via_month): kid deposits are entered as transactions in the month. A withdrawal may carry periodId to book it into that month. The response carries the resolved entryDate - today's date when the request omitted it.
+      summary: "Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. Manual deposits are refused (400 deposit_via_month): kid deposits are entered as transactions in the month. A withdrawal may carry periodId to book it into that month. The response carries the resolved entryDate - today's date when the request omitted it. Interest must be positive. An opening_balance can only be created while the kid has no savings ledger rows (409 opening_balance_exists)."
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -3131,7 +3131,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/KidEntryCreated"
         "400":
-          description: "Invalid id, owner, entryType, amount out of range, or entryDate not YYYY-MM-DD. `deposit_via_month` for entryType=deposit; `bad_request` for periodId on a non-withdrawal."
+          description: "Invalid id, owner, entryType, amount out of range, or entryDate not YYYY-MM-DD. `deposit_via_month` for entryType=deposit; `bad_request` for periodId on a non-withdrawal or a non-positive interest amount."
           content:
             application/json:
               schema:
@@ -3143,7 +3143,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked."
+          description: "`year_locked`: the entry's calendar year is locked. `opening_balance_exists`: an opening balance was requested but the kid already has savings ledger rows."
           content:
             application/json:
               schema:
@@ -3415,7 +3415,7 @@ paths:
         share one meaningless import entry_date, so entry_date alone is not a valid time axis.
         balances is the cumulative signed closing balance per pot at the end of each month
         (months with no ledger activity for a pot carry its previous balance forward, starting
-        once that pot has had its first ledger row). inflow sums entry_type allocation+deposit;
+        once that pot has had its first ledger row). inflow sums entry_type allocation+deposit+interest;
         outflow sums withdrawal+carryover_out. An adjustment can go either way, so it is
         classified by its own sign: positive corrections count as inflow, negative ones as
         outflow. Both maps therefore always carry their natural sign - inflow non-negative,
@@ -3844,15 +3844,19 @@ components:
           type: integer
           format: int64
           description: Adjustments, signed, in cents.
+        interestCents:
+          type: integer
+          format: int64
+          description: Bank interest (positive), in cents. Counts as inflow.
         netCents:
           type: integer
           format: int64
-          description: allocations + deposits - withdrawals - carryoverOut + adjustments, in cents.
-      required: [allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, netCents]
+          description: allocations + deposits + interest - withdrawals - carryoverOut + adjustments, in cents.
+      required: [allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, interestCents, netCents]
 
     PotFlows:
       type: object
-      description: "Lifetime flows. Invariant: openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents."
+      description: "Lifetime flows. Invariant: openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents."
       properties:
         openingBalanceCents:
           type: integer
@@ -3878,11 +3882,15 @@ components:
           type: integer
           format: int64
           description: Adjustments, signed, in cents.
+        interestCents:
+          type: integer
+          format: int64
+          description: Bank interest (positive), in cents.
         thisMonth:
           $ref: "#/components/schemas/PotPeriod"
         thisYear:
           $ref: "#/components/schemas/PotPeriod"
-      required: [openingBalanceCents, allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, thisMonth, thisYear]
+      required: [openingBalanceCents, allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, interestCents, thisMonth, thisYear]
 
     PotTarget:
       type: object
@@ -3944,7 +3952,7 @@ components:
           format: date
         type:
           type: string
-          enum: [allocation, carryover_out, withdrawal, deposit, adjustment, opening_balance]
+          enum: [allocation, carryover_out, withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -4097,15 +4105,19 @@ components:
           type: integer
           format: int64
           description: Sum of adjustments in the period (signed).
+        interestCents:
+          type: integer
+          format: int64
+          description: Sum of interest in the period (positive).
         netCents:
           type: integer
           format: int64
-          description: depositsCents - withdrawalsCents + adjustmentsCents.
-      required: [depositsCents, withdrawalsCents, adjustmentsCents, netCents]
+          description: depositsCents + interestCents - withdrawalsCents + adjustmentsCents.
+      required: [depositsCents, withdrawalsCents, adjustmentsCents, interestCents, netCents]
 
     Flows:
       type: object
-      description: "Ledger flows. Invariant: openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents equals the balance."
+      description: "Ledger flows. Invariant: openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents equals the balance."
       properties:
         openingBalanceCents:
           type: integer
@@ -4123,11 +4135,15 @@ components:
           type: integer
           format: int64
           description: Sum of all adjustments (signed).
+        interestCents:
+          type: integer
+          format: int64
+          description: Sum of all interest (positive).
         thisMonth:
           $ref: "#/components/schemas/Period"
         thisYear:
           $ref: "#/components/schemas/Period"
-      required: [openingBalanceCents, depositsCents, withdrawalsCents, adjustmentsCents, thisMonth, thisYear]
+      required: [openingBalanceCents, depositsCents, withdrawalsCents, adjustmentsCents, interestCents, thisMonth, thisYear]
 
     LastEntry:
       type: object
@@ -4139,7 +4155,7 @@ components:
           description: Entry date, YYYY-MM-DD.
         type:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         owner:
           type: string
           enum: [ours, theirs]
@@ -5034,7 +5050,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [allocation, carryover_out, withdrawal, deposit, adjustment, opening_balance]
+          enum: [allocation, carryover_out, withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5138,7 +5154,7 @@ components:
       properties:
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5573,7 +5589,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5601,7 +5617,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5737,7 +5753,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64
@@ -5771,7 +5787,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, withdrawal, adjustment]
+          enum: [opening_balance, withdrawal, interest, adjustment]
           description: deposit is refused (400 deposit_via_month); kid deposits come from transactions in the month.
         amountCents:
           type: integer
@@ -5804,7 +5820,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64
@@ -5842,7 +5858,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64

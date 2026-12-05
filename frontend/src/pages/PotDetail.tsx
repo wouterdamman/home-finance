@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   Title, Text, Group, Badge, Skeleton, Alert, Table, Button, Box,
@@ -31,11 +31,15 @@ const ENTRY_TYPE_COLORS: Record<string, string> = {
   carryover_out: 'gray',
   withdrawal: 'red',
   deposit: 'green',
+  interest: 'teal',
   adjustment: 'orange',
   opening_balance: 'gray',
 }
 
-const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'adjustment', 'opening_balance']
+// Every manual entry type: all of them stay editable once booked. The booking
+// form offers the same list, except opening_balance once the pot has entries
+// (see bookableEntryTypes below).
+const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'interest', 'adjustment', 'opening_balance']
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
@@ -67,6 +71,10 @@ export default function PotDetail() {
   const deleteEntry = useDeletePotEntry()
 
   const [entryType, setEntryType] = useState<string | null>('deposit')
+  // Once the ledger has entries an opening balance is no longer bookable: fall back to a deposit.
+  useEffect(() => {
+    if (ledger && ledger.length > 0) setEntryType((current) => (current === 'opening_balance' ? 'deposit' : current))
+  }, [ledger])
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
   const [entryDate, setEntryDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
@@ -84,6 +92,9 @@ export default function PotDetail() {
   if (!pot) return <Alert color="yellow">{t('pots.notFound')}</Alert>
 
   const entries = ledger ?? []
+  // An opening balance can only start an empty ledger (the server answers 409 otherwise).
+  const canOpenBalance = entries.length === 0
+  const bookableEntryTypes = canOpenBalance ? MANUAL_ENTRY_TYPES : MANUAL_ENTRY_TYPES.filter((v) => v !== 'opening_balance')
   const currentBalance = entries.length > 0 ? entries[entries.length - 1].runningBalance : 0
 
   const openBookPeriods = (bookYearPeriods ?? []).filter((p) => p.status === 'open')
@@ -126,7 +137,7 @@ export default function PotDetail() {
   }
 
   // The server re-applies the negative sign only for withdrawals; adjustment /
-  // opening_balance are stored exactly as sent, so stripping the sign here
+  // interest / opening_balance are stored exactly as sent, so stripping the sign here
   // would silently flip a negative entry on an otherwise unchanged save.
   const startEditEntry = (entryId: number, entryType: string, amountCents: number) => {
     setEditingEntryId(entryId)
@@ -251,7 +262,7 @@ export default function PotDetail() {
         <BottomSheet opened={addSheetOpen} onClose={() => setAddSheetOpen(false)} title={t('pots.booking')}>
           <Select
             label={t('pots.type')}
-            data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
+            data={bookableEntryTypes.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}
@@ -355,7 +366,7 @@ export default function PotDetail() {
         <Group gap="xs" align="flex-end" mb="md">
           <Select
             label={t('pots.type')}
-            data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
+            data={bookableEntryTypes.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}

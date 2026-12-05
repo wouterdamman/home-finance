@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   Title, Text, Group, Badge, Skeleton, Alert, Table, Button, Box,
@@ -32,15 +32,17 @@ import { useChartPalette } from '../contexts/ChartPaletteContext'
 const ENTRY_TYPE_COLORS: Record<string, string> = {
   withdrawal: 'red',
   deposit: 'green',
+  interest: 'teal',
   adjustment: 'orange',
   opening_balance: 'gray',
 }
 
-const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'adjustment', 'opening_balance']
+const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'interest', 'adjustment', 'opening_balance']
 // Deposits are booked in the month (they arrive via a savings withdrawal there,
 // or a transaction), so new entries here never offer 'deposit'. Old manual
 // deposits stay in MANUAL_ENTRY_TYPES so they remain editable.
-const NEW_ENTRY_TYPES = ['withdrawal', 'adjustment', 'opening_balance']
+// opening_balance is dropped from the form once the kid has entries (see bookableEntryTypes).
+const NEW_ENTRY_TYPES = ['withdrawal', 'interest', 'adjustment', 'opening_balance']
 // Entries booked from a transaction belong to it; only manual entries are editable here,
 // and nothing booked into a closed month can change.
 const isEditableEntry = (e: { entryType: string; transactionId: number | null; bookedPeriod?: { status: 'open' | 'closed' } | null }) =>
@@ -73,6 +75,10 @@ export default function KidSavingsDetail() {
 
   const [owner, setOwner] = useState<'ours' | 'theirs'>('ours')
   const [entryType, setEntryType] = useState<string | null>('withdrawal')
+  // Once the kid has entries an opening balance is no longer bookable: fall back to a withdrawal.
+  useEffect(() => {
+    if (ledger && ledger.length > 0) setEntryType((current) => (current === 'opening_balance' ? 'withdrawal' : current))
+  }, [ledger])
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
   const [entryDate, setEntryDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
@@ -94,6 +100,8 @@ export default function KidSavingsDetail() {
   if (!balance) return <Alert color="yellow">{t('kids.notFound')}</Alert>
 
   const entries = ledger ?? []
+  // An opening balance can only start a kid with no entries at all (the server answers 409 otherwise).
+  const bookableEntryTypes = entries.length === 0 ? NEW_ENTRY_TYPES : NEW_ENTRY_TYPES.filter((v) => v !== 'opening_balance')
   const diff = balance.reportedBalanceCents != null ? balance.reportedBalanceCents - balance.totalCents : null
   const chartData = entries.map((e) => ({
     date: e.entryDate ? dayjs(e.entryDate).format('DD-MM') : '',
@@ -137,7 +145,7 @@ export default function KidSavingsDetail() {
   }
 
   // The server re-applies the negative sign only for withdrawals; adjustment /
-  // opening_balance are stored exactly as sent, so stripping the sign here
+  // interest / opening_balance are stored exactly as sent, so stripping the sign here
   // would silently flip a negative entry on an otherwise unchanged save.
   const startEditEntry = (entryId: number, entryOwner: 'ours' | 'theirs', entryType: string, amountCents: number) => {
     setEditingEntryId(entryId)
@@ -328,7 +336,7 @@ export default function KidSavingsDetail() {
           {ownerControl}
           <Select
             label={t('kids.type')}
-            data={NEW_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
+            data={bookableEntryTypes.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}
@@ -439,7 +447,7 @@ export default function KidSavingsDetail() {
           {ownerControl}
           <Select
             label={t('kids.type')}
-            data={NEW_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
+            data={bookableEntryTypes.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}
