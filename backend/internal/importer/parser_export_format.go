@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/xuri/excelize/v2"
 )
@@ -16,29 +17,31 @@ import (
 var exportSheetRe = regexp.MustCompile(`^(\d{4})-(\d{2})$`)
 
 const (
-	modeNone     = ""
-	modeIncome   = "income"
-	modeExpense  = "expense"
-	modeTx       = "tx"
-	modeIncomeTx = "incomeTx"
+	modeNone       = ""
+	modeIncome     = "income"
+	modeExpense    = "expense"
+	modeTx         = "tx"
+	modeIncomeTx   = "incomeTx"
+	modeWithdrawal = "withdrawal"
 )
 
 // sectionHeaders are the column-header rows the export writes directly under a
 // section title. They are only skipped in that position, so a category or
 // source that happens to be named "Categorie" is still imported as data.
 var sectionHeaders = map[string][]string{
-	modeIncome:   {"bron", "source"},
-	modeExpense:  {"categorie", "category"},
-	modeTx:       {"datum", "date"},
-	modeIncomeTx: {"datum", "date"},
+	modeIncome:     {"bron", "source"},
+	modeExpense:    {"categorie", "category"},
+	modeTx:         {"datum", "date"},
+	modeIncomeTx:   {"datum", "date"},
+	modeWithdrawal: {"datum", "date"},
 }
 
 // ParseXLSXExportFormat reads sheets produced by this app's own export
-// (one sheet per month: Inkomsten/Uitgaven/Transacties/Inkomsten transacties
-// sections) and returns the same SheetData shape ParseXLSX produces, so Run()
-// needs no changes to consume either source. Pot splits are not present in the
-// export format, so periods parsed this way import without splits — a close on
-// such a period allocates nothing to pots (see mapper.go).
+// (one sheet per month: Inkomsten/Uitgaven/Transacties/Inkomsten transacties/
+// Opnames spaargeld sections) and returns the same SheetData shape ParseXLSX
+// produces, so Run() needs no changes to consume either source. Pot splits are
+// not present in the export format, so periods parsed this way import without
+// splits — a close on such a period allocates nothing to pots (see mapper.go).
 func ParseXLSXExportFormat(path string) ([]SheetData, []string, error) {
 	f, err := openWorkbook(path)
 	if err != nil {
@@ -68,7 +71,12 @@ func parseExportWorkbook(f *excelize.File) ([]SheetData, []string, error) {
 		c := parseExportSheet(sheet, rows)
 		sheets = append(sheets,
 			SheetData{Year: year, Month: month, Kind: "Overview", Incomes: c.incomes, Lines: c.lines, Problems: c.problems},
-			SheetData{Year: year, Month: month, Kind: "Details", Txs: c.txs, IncomeTxs: c.incomeTxs},
+			SheetData{
+				Year: year, Month: month, Kind: "Details",
+				Txs: c.txs, IncomeTxs: c.incomeTxs, Withdrawals: c.withdrawals,
+				HasLinkColumns:       c.hasLinkColumns,
+				HasWithdrawalSection: c.hasWithdrawalSection,
+			},
 		)
 	}
 	return sheets, skipped, nil
@@ -79,7 +87,40 @@ type exportSheetContent struct {
 	lines     []BudgetLineRow
 	txs       []TxRow
 	incomeTxs []IncomeTxRow
-	problems  []string
+	// withdrawals are the rows of the "Opnames spaargeld" section.
+	withdrawals []WithdrawalRow
+	// hasLinkColumns: the Transacties header carries the Spaarpot and Kind
+	// columns, so the sheet states every transaction's destination.
+	hasLinkColumns bool
+	// hasWithdrawalSection: the sheet has an "Opnames spaargeld" section, even
+	// an empty one. Its absence means "says nothing about withdrawals".
+	hasWithdrawalSection bool
+	problems             []string
+}
+
+// headerColumns maps the labels of a section's column-header row to their
+// column index (lowercased), so the newer Status/Spaarpot/Kind/Eigenaar columns
+// are found by name, not position. Exports from before those columns existed
+// simply lack the labels and every lookup returns -1.
+func headerColumns(row []string) map[string]int {
+	out := make(map[string]int, len(row))
+	for i, h := range row {
+		key := strings.ToLower(strings.TrimSpace(h))
+		if _, seen := out[key]; key != "" && !seen {
+			out[key] = i
+		}
+	}
+	return out
+}
+
+// findColumn returns the index of the first of names present in headers, or -1.
+func findColumn(headers map[string]int, names ...string) int {
+	for _, n := range names {
+		if i, ok := headers[n]; ok {
+			return i
+		}
+	}
+	return -1
 }
 
 func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
@@ -87,7 +128,14 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 	mode := modeNone
 	expectHeader := false
 
+	// Column indexes of the optional columns, -1 when the sheet lacks them.
+	txStatusCol, txPotCol, txKidCol, txOwnerCol := -1, -1, -1, -1
+	incomeTxStatusCol := -1
+
 	col := func(row []string, i int) string {
+		if i < 0 {
+			return ""
+		}
 		if i < len(row) {
 			return strings.TrimSpace(row[i])
 		}
@@ -111,6 +159,33 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 		}
 		return cents, true
 	}
+	// normalizeStatus maps the Dutch or English status words to the values the
+	// mapper expects. Unknown words pass through unchanged so the mapper can
+	// report them; a blank cell stays blank (an old export: paid or received).
+	normalizeStatus := func(raw, done string) string {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "":
+			return ""
+		case "verwacht", "expected":
+			return "expected"
+		case "betaald", "paid", "ontvangen", "received":
+			return done
+		}
+		return strings.TrimSpace(raw)
+	}
+	// normalizeOwner maps ons/kind (or ours/theirs) to ours/theirs. Unknown
+	// values pass through so the mapper can report them.
+	normalizeOwner := func(raw string) string {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "":
+			return ""
+		case "ons", "ours":
+			return "ours"
+		case "kind", "theirs":
+			return "theirs"
+		}
+		return strings.TrimSpace(raw)
+	}
 
 	for i, row := range rows {
 		rowNum := i + 1
@@ -130,15 +205,15 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 		case "transacties", "transactions":
 			mode, expectHeader = modeTx, true
 			continue
+		case "opnames spaargeld", "savings withdrawals":
+			mode, expectHeader = modeWithdrawal, true
+			c.hasWithdrawalSection = true
+			continue
 		// Anchored on the exact strings the export writes: a prefix match ends
 		// the section on a real category named "Totaal onderhoud" too, silently
 		// discarding every row after it.
-		// The savings-withdrawal section is not imported (it is booked into the
-		// pot ledger, not the month's rows); its title ends the expense section
-		// explicitly so its rows can never be read as budget lines.
 		case "totaal inkomsten", "total income",
 			"totaal uitgaven", "total expenses",
-			"opnames spaargeld", "savings withdrawals",
 			"totaal opnames", "total withdrawals",
 			"surplus":
 			mode, expectHeader = modeNone, false
@@ -147,7 +222,18 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 
 		if expectHeader {
 			expectHeader = false
+			headers := headerColumns(row)
 			if isSectionHeader(mode, al) {
+				switch mode {
+				case modeTx:
+					txStatusCol = findColumn(headers, "status")
+					txPotCol = findColumn(headers, "spaarpot", "savings pot")
+					txKidCol = findColumn(headers, "kind", "kid")
+					txOwnerCol = findColumn(headers, "eigenaar", "owner")
+					c.hasLinkColumns = txPotCol >= 0 && txKidCol >= 0
+				case modeIncomeTx:
+					incomeTxStatusCol = findColumn(headers, "status")
+				}
 				continue
 			}
 		}
@@ -208,7 +294,12 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 				problem("B", rowNum, "transaction row has no category, skipped")
 				continue
 			}
-			c.txs = append(c.txs, TxRow{CategoryLabel: unescapeExportCell(catLabel), AmountCents: cents, Description: unescapeExportCell(desc), Date: a})
+			tx := TxRow{CategoryLabel: unescapeExportCell(catLabel), AmountCents: cents, Description: unescapeExportCell(desc), Date: a}
+			tx.Status = normalizeStatus(col(row, txStatusCol), "paid")
+			tx.DestPot = unescapeExportCell(col(row, txPotCol))
+			tx.DestKid = unescapeExportCell(col(row, txKidCol))
+			tx.DestOwner = normalizeOwner(col(row, txOwnerCol))
+			c.txs = append(c.txs, tx)
 
 		case modeIncomeTx:
 			srcLabel, desc, amt := col(row, 1), col(row, 2), col(row, 3)
@@ -223,7 +314,44 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 				problem("B", rowNum, "income transaction row has no source, skipped")
 				continue
 			}
-			c.incomeTxs = append(c.incomeTxs, IncomeTxRow{SourceLabel: unescapeExportCell(srcLabel), AmountCents: cents, Description: unescapeExportCell(desc), Date: a})
+			c.incomeTxs = append(c.incomeTxs, IncomeTxRow{
+				SourceLabel: unescapeExportCell(srcLabel),
+				AmountCents: cents,
+				Description: unescapeExportCell(desc),
+				Date:        a,
+				Status:      normalizeStatus(col(row, incomeTxStatusCol), "received"),
+			})
+
+		case modeWithdrawal:
+			pot, desc, amt := col(row, 1), col(row, 2), col(row, 3)
+			if a == "" && pot == "" && amt == "" {
+				continue
+			}
+			cents, ok := amount(amt, "D", rowNum)
+			if !ok {
+				continue
+			}
+			if pot == "" {
+				problem("B", rowNum, "withdrawal row has no savings pot, skipped")
+				continue
+			}
+			if cents <= 0 {
+				problem("D", rowNum, "withdrawal amount must be positive, skipped")
+				continue
+			}
+			date := a
+			if _, err := time.Parse("2006-01-02", date); err != nil {
+				if date != "" {
+					problem("A", rowNum, "withdrawal date %q is not YYYY-MM-DD, booked on the 1st of the month", date)
+				}
+				date = ""
+			}
+			c.withdrawals = append(c.withdrawals, WithdrawalRow{
+				Date:        date,
+				PotName:     unescapeExportCell(pot),
+				Description: unescapeExportCell(desc),
+				AmountCents: cents,
+			})
 		}
 	}
 	return c

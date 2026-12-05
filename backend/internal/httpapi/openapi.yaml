@@ -5865,4 +5865,10 @@ components:
           format: int64
         closed:
           type: boolean
+        linkedDeposits:
+          type: integer
+          description: Savings deposits written by this month's paid transactions that have a pot or kid destination.
+        withdrawals:
+          type: integer
+          description: Booked savings withdrawals imported for the month (0 when the workbook has no withdrawal section).
       required: [month, incomeTotalCents, expenseTotalCents, surplusCents, closed]

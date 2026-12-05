@@ -317,28 +317,39 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	// line tracks them: the Settings UI pairs this export with
 	// import-with-wipe, so skipping the section for a period with no tracked
 	// line meant the wipe deleted transactions the workbook never carried.
+	// Status and destination ride along in columns E-H so a reimport restores
+	// which rows are paid or expected and where a paid row's money went. The
+	// importer re-derives the savings deposits from them (ledger.SyncTransactionLedger).
 	txRows, err := s.pool.Query(ctx, `
-		SELECT COALESCE(c.name,''), t.description, t.amount_cents, t.tx_date
-		FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
+		SELECT COALESCE(c.name,''), t.description, t.amount_cents, t.tx_date, t.status,
+		  COALESCE(dp.name,''), COALESCE(dk.name,''), COALESCE(t.dest_kid_owner,'')
+		FROM transactions t
+		LEFT JOIN categories c ON c.id = t.category_id
+		LEFT JOIN pots dp ON dp.id = t.dest_pot_id
+		LEFT JOIN kids dk ON dk.id = t.dest_kid_id
 		WHERE t.period_id=$1 ORDER BY t.tx_date NULLS LAST, t.id`, periodID)
 	if err != nil {
 		return 0, 0, 0, err
 	}
 	type txLine struct {
-		category, desc, date string
-		cents                int64
+		category, desc, date, status, pot, kid, owner string
+		cents                                         int64
 	}
 	var txLines []txLine
 	for txRows.Next() {
 		var line txLine
 		var txDate *time.Time
-		if err := txRows.Scan(&line.category, &line.desc, &line.cents, &txDate); err != nil {
+		var ownerRaw string
+		if err := txRows.Scan(&line.category, &line.desc, &line.cents, &txDate, &line.status,
+			&line.pot, &line.kid, &ownerRaw); err != nil {
 			txRows.Close()
 			return 0, 0, 0, err
 		}
 		if txDate != nil {
 			line.date = txDate.Format("2006-01-02")
 		}
+		line.status = exportTxStatusLabel(line.status)
+		line.owner = exportOwnerLabel(ownerRaw)
 		txLines = append(txLines, line)
 	}
 	txRows.Close()
@@ -354,13 +365,21 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		cw.SetCellValue(sheetName, cellRef("B", row), "Categorie")
 		cw.SetCellValue(sheetName, cellRef("C", row), "Omschrijving")
 		cw.SetCellValue(sheetName, cellRef("D", row), "Bedrag")
-		cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("D", row), headerStyle)
+		cw.SetCellValue(sheetName, cellRef("E", row), "Status")
+		cw.SetCellValue(sheetName, cellRef("F", row), "Spaarpot")
+		cw.SetCellValue(sheetName, cellRef("G", row), "Kind")
+		cw.SetCellValue(sheetName, cellRef("H", row), "Eigenaar")
+		cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("H", row), headerStyle)
 		row++
 		for _, line := range txLines {
 			cw.SetCellValue(sheetName, cellRef("A", row), line.date)
 			cw.SetCellValue(sheetName, cellRef("B", row), sanitizeExportCell(line.category))
 			cw.SetCellValue(sheetName, cellRef("C", row), sanitizeExportCell(line.desc))
 			cw.SetCellValue(sheetName, cellRef("D", row), float64(line.cents)/100)
+			cw.SetCellValue(sheetName, cellRef("E", row), line.status)
+			cw.SetCellValue(sheetName, cellRef("F", row), sanitizeExportCell(line.pot))
+			cw.SetCellValue(sheetName, cellRef("G", row), sanitizeExportCell(line.kid))
+			cw.SetCellValue(sheetName, cellRef("H", row), line.owner)
 			row++
 		}
 	}
@@ -370,27 +389,28 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	// total; without these rows a reimport recreates the source as itemized
 	// with zero line items, and EffectiveIncomeCentsSQL then values it at 0.
 	itxRows, err := s.pool.Query(ctx, `
-		SELECT COALESCE(src.name,''), it.description, it.amount_cents, it.tx_date
+		SELECT COALESCE(src.name,''), it.description, it.amount_cents, it.tx_date, it.status
 		FROM income_transactions it LEFT JOIN income_sources src ON src.id = it.source_id
 		WHERE it.period_id=$1 ORDER BY it.tx_date NULLS LAST, it.id`, periodID)
 	if err != nil {
 		return 0, 0, 0, err
 	}
 	type incomeTxLine struct {
-		source, desc, date string
-		cents              int64
+		source, desc, date, status string
+		cents                      int64
 	}
 	var incomeTxLines []incomeTxLine
 	for itxRows.Next() {
 		var line incomeTxLine
 		var txDate *time.Time
-		if err := itxRows.Scan(&line.source, &line.desc, &line.cents, &txDate); err != nil {
+		if err := itxRows.Scan(&line.source, &line.desc, &line.cents, &txDate, &line.status); err != nil {
 			itxRows.Close()
 			return 0, 0, 0, err
 		}
 		if txDate != nil {
 			line.date = txDate.Format("2006-01-02")
 		}
+		line.status = exportIncomeStatusLabel(line.status)
 		incomeTxLines = append(incomeTxLines, line)
 	}
 	itxRows.Close()
@@ -407,21 +427,52 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 		cw.SetCellValue(sheetName, cellRef("B", row), "Bron")
 		cw.SetCellValue(sheetName, cellRef("C", row), "Omschrijving")
 		cw.SetCellValue(sheetName, cellRef("D", row), "Bedrag")
-		cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("D", row), headerStyle)
+		cw.SetCellValue(sheetName, cellRef("E", row), "Status")
+		cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("E", row), headerStyle)
 		row++
 		for _, line := range incomeTxLines {
 			cw.SetCellValue(sheetName, cellRef("A", row), line.date)
 			cw.SetCellValue(sheetName, cellRef("B", row), sanitizeExportCell(line.source))
 			cw.SetCellValue(sheetName, cellRef("C", row), sanitizeExportCell(line.desc))
 			cw.SetCellValue(sheetName, cellRef("D", row), float64(line.cents)/100)
+			cw.SetCellValue(sheetName, cellRef("E", row), line.status)
 			row++
 		}
 	}
 
 	cw.f.SetColWidth(sheetName, "A", "A", 28)
-	cw.f.SetColWidth(sheetName, "B", "D", 16)
+	cw.f.SetColWidth(sheetName, "B", "H", 16)
 
 	return incomeTotal, expenseTotal, withdrawalTotal, nil
+}
+
+// exportTxStatusLabel is the Status cell of a Transacties row. The importer
+// reads these exact words back (parser_export_format.go), so change both together.
+func exportTxStatusLabel(status string) string {
+	if status == "expected" {
+		return "Verwacht"
+	}
+	return "Betaald"
+}
+
+// exportIncomeStatusLabel is the Status cell of an Inkomsten transacties row.
+func exportIncomeStatusLabel(status string) string {
+	if status == "expected" {
+		return "Verwacht"
+	}
+	return "Ontvangen"
+}
+
+// exportOwnerLabel is the Eigenaar cell: "ons" for the household's own kid
+// savings, "kind" for the other side. Empty when the row has no kid target.
+func exportOwnerLabel(owner string) string {
+	switch owner {
+	case "ours":
+		return "ons"
+	case "theirs":
+		return "kind"
+	}
+	return ""
 }
 
 // sanitizeExportCell defuses spreadsheet formula injection in user-entered

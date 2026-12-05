@@ -39,6 +39,17 @@ type SheetData struct {
 	Splits    []SplitRow
 	Txs       []TxRow
 	IncomeTxs []IncomeTxRow
+	// Withdrawals are the savings withdrawals booked into the month (the export's
+	// "Opnames spaargeld" section). Only the export-format Details sheet carries them.
+	Withdrawals []WithdrawalRow
+	// HasLinkColumns is set when the sheet's Transacties header carries the
+	// Spaarpot and Kind columns, i.e. it states every transaction's destination.
+	// The legacy layout and exports from before those columns never set it.
+	HasLinkColumns bool
+	// HasWithdrawalSection is set when the sheet has an "Opnames spaargeld"
+	// section, even an empty one. When it is false the sheet says nothing about
+	// withdrawals and the month's booked withdrawals are left untouched.
+	HasWithdrawalSection bool
 	// Problems lists cells this sheet carried that could not be imported
 	// (unreadable or out-of-range amounts). They are surfaced in the import
 	// Report instead of being silently turned into a zero or dropped.
@@ -76,6 +87,17 @@ type TxRow struct {
 	// per-transaction date, so mapper.Run() falls back to day 1 of the month
 	// when it's empty.
 	Date string
+	// Status is "paid" or "expected" as the export's Status column says. Empty
+	// when the sheet has no Status column (an older export): the mapper then
+	// treats the row as paid. Any other value is passed through for the mapper
+	// to report.
+	Status string
+	// DestPot names the savings pot the row feeds, DestKid the kid whose savings
+	// it feeds, and DestOwner is "ours" or "theirs" for DestKid. All empty when
+	// the row has no destination.
+	DestPot   string
+	DestKid   string
+	DestOwner string
 }
 
 // IncomeTxRow is one line item of an itemized income source, the income-side
@@ -85,6 +107,20 @@ type IncomeTxRow struct {
 	AmountCents int64
 	Description string
 	Date        string
+	// Status is "received" or "expected"; empty means received (older exports).
+	Status string
+}
+
+// WithdrawalRow is one savings withdrawal booked into a month (the export's
+// "Opnames spaargeld" section). AmountCents is positive; the mapper stores it
+// as a negative pot_ledger row, the same way the app books one.
+type WithdrawalRow struct {
+	// Date is YYYY-MM-DD, or empty when the cell was blank or unreadable (the
+	// mapper then uses the first day of the month).
+	Date        string
+	PotName     string
+	Description string
+	AmountCents int64
 }
 
 func ParseXLSX(path string) ([]SheetData, []string, error) {

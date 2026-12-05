@@ -51,6 +51,10 @@ type MonthReport struct {
 	WithdrawalCents   int64 `json:"withdrawalCents"`
 	SurplusCents      int64 `json:"surplusCents"`
 	Closed            bool  `json:"closed"`
+	// LinkedDeposits counts the savings deposits this month's paid transactions
+	// produced; Withdrawals counts the booked savings withdrawals imported.
+	LinkedDeposits int `json:"linkedDeposits"`
+	Withdrawals    int `json:"withdrawals"`
 }
 
 // ValidationError is an import failure the caller can act on. Its Message is
@@ -102,22 +106,18 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		}
 	}
 
-	if opts.ResetMaster {
-		counts, err := resetMasterdata(ctx, dbTx)
-		if err != nil {
-			return nil, fmt.Errorf("reset masterdata: %w", err)
-		}
-		rep.ResetCounts = counts
-	} else if opts.Wipe {
-		if err := wipe(ctx, dbTx, opts.Year); err != nil {
-			return nil, fmt.Errorf("wipe: %w", err)
-		}
-	}
-
-	// Index sheets by year+month
+	// Index sheets by year+month. This runs before the wipe because the wipe
+	// needs to know which months the workbook restores with their links.
 	overviews := map[int]*SheetData{}
 	details := map[int][]TxRow{}
 	incomeDetails := map[int][]IncomeTxRow{}
+	withdrawals := map[int][]WithdrawalRow{}
+	withdrawalSection := map[int]bool{}
+	// linkSafe marks months whose Details sheet states every transaction's
+	// destination (HasLinkColumns). Only those can lose their transactions and
+	// savings links without losing deposits: the rows are inserted again below
+	// and ledger.SyncTransactionLedger recreates each link.
+	linkSafe := map[int]bool{}
 	for i := range sheets {
 		sd := &sheets[i]
 		if opts.Year != 0 && sd.Year != opts.Year {
@@ -128,8 +128,25 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			overviews[sd.Month] = sd
 		} else {
 			details[sd.Month] = append(details[sd.Month], sd.Txs...)
+			linkSafe[sd.Month] = sd.HasLinkColumns
+			if sd.HasWithdrawalSection {
+				withdrawalSection[sd.Month] = true
+			}
+			withdrawals[sd.Month] = append(withdrawals[sd.Month], sd.Withdrawals...)
 		}
 		incomeDetails[sd.Month] = append(incomeDetails[sd.Month], sd.IncomeTxs...)
+	}
+
+	if opts.ResetMaster {
+		counts, err := resetMasterdata(ctx, dbTx)
+		if err != nil {
+			return nil, fmt.Errorf("reset masterdata: %w", err)
+		}
+		rep.ResetCounts = counts
+	} else if opts.Wipe {
+		if err := wipe(ctx, dbTx, opts.Year, linkSafe); err != nil {
+			return nil, fmt.Errorf("wipe: %w", err)
+		}
 	}
 
 	// A closed period is immutable for the same reason isPeriodWritable exists:
@@ -329,19 +346,23 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		}
 		sheetCatIDs := idsFor(catIDs, txLabels(details[monthNum]))
 		if len(sheetCatIDs) > 0 {
-			// A transaction linked to a pot or kid owns a savings deposit that the
-			// ledger cascade below would remove silently. The xlsx format does not
-			// carry destinations yet, so refuse the import instead of losing money.
-			var linked int64
-			if err := dbTx.QueryRow(ctx,
-				`SELECT count(*) FROM transactions WHERE period_id=$1 AND category_id = ANY($2)
-				 AND (dest_pot_id IS NOT NULL OR dest_kid_id IS NOT NULL)`,
-				periodID, sheetCatIDs).Scan(&linked); err != nil {
-				return nil, fmt.Errorf("month %d: check linked transactions: %w", monthNum, err)
-			}
-			if linked > 0 {
-				return nil, &ValidationError{Month: monthNum,
-					Message: "has transactions linked to savings pots/kids; re-importing would remove those deposits"}
+			// Deleting a transaction cascades to the savings deposit linked to it
+			// (transaction_id ON DELETE CASCADE). That is safe only when the sheet
+			// states destinations: the transactions inserted below are recreated
+			// with their links by ledger.SyncTransactionLedger, so the deposits come
+			// back. A legacy sheet cannot restore them, so refuse instead of losing money.
+			if !linkSafe[monthNum] {
+				var linked int64
+				if err := dbTx.QueryRow(ctx,
+					`SELECT count(*) FROM transactions WHERE period_id=$1 AND category_id = ANY($2)
+					 AND (dest_pot_id IS NOT NULL OR dest_kid_id IS NOT NULL)`,
+					periodID, sheetCatIDs).Scan(&linked); err != nil {
+					return nil, fmt.Errorf("month %d: check linked transactions: %w", monthNum, err)
+				}
+				if linked > 0 {
+					return nil, &ValidationError{Month: monthNum,
+						Message: "has transactions linked to savings pots/kids; this workbook does not state their destinations, so re-importing would remove those deposits"}
+				}
 			}
 			if _, err := dbTx.Exec(ctx,
 				`DELETE FROM transactions WHERE period_id=$1 AND category_id = ANY($2)`,
@@ -370,10 +391,15 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			if txDate == "" {
 				txDate = firstOfMonth(opts.Year, monthNum)
 			}
+			itxStatus, ok := rowStatus(itx.Status, "received")
+			if !ok {
+				rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: income transaction %q has unknown status %q, imported as received",
+					opts.Year, monthNum, itx.Description, itx.Status))
+			}
 			if _, err := dbTx.Exec(ctx,
-				`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date)
-				 VALUES ($1, $2, $3, $4, $5)`,
-				periodID, srcIDs[itx.SourceLabel], itx.AmountCents, itx.Description, txDate); err != nil {
+				`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date, status)
+				 VALUES ($1, $2, $3, $4, $5, $6)`,
+				periodID, srcIDs[itx.SourceLabel], itx.AmountCents, itx.Description, txDate, itxStatus); err != nil {
 				return nil, fmt.Errorf("month %d: insert income transaction %q: %w", monthNum, itx.Description, err)
 			}
 		}
@@ -417,17 +443,98 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			}
 		}
 
-		// Transactions from Details
+		// Transactions from Details. A row's status and destination come from the
+		// sheet when it states them. A destination is stored only if it can take
+		// money now; a paid row with one gets its deposit from
+		// ledger.SyncTransactionLedger, the same derivation the app uses.
+		linkedDeposits := 0
 		for _, tx := range details[monthNum] {
 			txDate := tx.Date
 			if txDate == "" {
 				txDate = firstOfMonth(opts.Year, monthNum)
 			}
-			if _, err := dbTx.Exec(ctx,
-				`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date)
-				 VALUES ($1, $2, $3, $4, $5)`,
-				periodID, catIDs[tx.CategoryLabel], tx.AmountCents, tx.Description, txDate); err != nil {
+			status, ok := rowStatus(tx.Status, "paid")
+			if !ok {
+				rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: transaction %q has unknown status %q, imported as paid",
+					opts.Year, monthNum, tx.Description, tx.Status))
+			}
+			dest, reason, err := resolveDestination(ctx, dbTx, tx)
+			if err != nil {
+				return nil, fmt.Errorf("month %d: resolve destination of %q: %w", monthNum, tx.Description, err)
+			}
+			if reason != "" {
+				rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: transaction %q: %s; imported without a destination",
+					opts.Year, monthNum, tx.Description, reason))
+				dest = nil
+			}
+			var destPot, destKid, destOwner any
+			if dest != nil {
+				if dest.PotID != nil {
+					destPot = *dest.PotID
+				} else {
+					destKid, destOwner = *dest.KidID, *dest.Owner
+				}
+			}
+			var txID int64
+			if err := dbTx.QueryRow(ctx,
+				`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date, status, dest_pot_id, dest_kid_id, dest_kid_owner)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+				periodID, catIDs[tx.CategoryLabel], tx.AmountCents, tx.Description, txDate, status,
+				destPot, destKid, destOwner).Scan(&txID); err != nil {
 				return nil, fmt.Errorf("month %d: insert transaction %q: %w", monthNum, tx.Description, err)
+			}
+			if dest == nil || status != "paid" {
+				continue
+			}
+			entryYear, err := ledger.SyncTransactionLedger(ctx, dbTx, txID)
+			if err != nil {
+				return nil, fmt.Errorf("month %d: link transaction %q: %w", monthNum, tx.Description, err)
+			}
+			// The deposit is dated by the transaction, which may fall outside
+			// the imported year. A locked year must not receive a new entry.
+			if entryYear != 0 && entryYear != opts.Year {
+				locked, err := yearIsLocked(ctx, dbTx, entryYear)
+				if err != nil {
+					return nil, fmt.Errorf("month %d: check locked year %d: %w", monthNum, entryYear, err)
+				}
+				if locked {
+					return nil, &ValidationError{Month: monthNum, Reference: tx.Description,
+						Message: fmt.Sprintf("its savings deposit is dated in locked year %d", entryYear)}
+				}
+			}
+			linkedDeposits++
+		}
+
+		// Savings withdrawals booked into this month. When the section is present
+		// it is authoritative, so an empty one clears the month's withdrawals; a
+		// sheet without the section leaves them alone. Never creates a pot.
+		withdrawalsImported := 0
+		if withdrawalSection[monthNum] {
+			if _, err := dbTx.Exec(ctx,
+				`DELETE FROM pot_ledger WHERE period_id=$1 AND entry_type='withdrawal'`, periodID); err != nil {
+				return nil, fmt.Errorf("month %d: clear withdrawals: %w", monthNum, err)
+			}
+			for _, w := range withdrawals[monthNum] {
+				potID, found, err := lookupSavingsPot(ctx, dbTx, w.PotName)
+				if err != nil {
+					return nil, fmt.Errorf("month %d: look up savings pot %q: %w", monthNum, w.PotName, err)
+				}
+				if !found {
+					rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: savings withdrawal %q skipped: no savings pot %q (it is archived, a carryover pot, or missing)",
+						opts.Year, monthNum, w.Description, w.PotName))
+					continue
+				}
+				entryDate := w.Date
+				if entryDate == "" {
+					entryDate = firstOfMonth(opts.Year, monthNum)
+				}
+				if _, err := dbTx.Exec(ctx,
+					`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date)
+					 VALUES ($1, $2, 'withdrawal', $3, $4, $5)`,
+					potID, periodID, -w.AmountCents, w.Description, entryDate); err != nil {
+					return nil, fmt.Errorf("month %d: insert withdrawal from %q: %w", monthNum, w.PotName, err)
+				}
+				withdrawalsImported++
 			}
 		}
 
@@ -451,6 +558,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			ExpenseTotalCents: expTotal,
 			WithdrawalCents:   wdTotal,
 			SurplusCents:      domain.ComputeSurplus(incTotal, expTotal, wdTotal),
+			LinkedDeposits:    linkedDeposits,
+			Withdrawals:       withdrawalsImported,
 		}
 
 		if opts.CloseThrough >= monthNum {
@@ -503,6 +612,87 @@ func closedMonths(ctx context.Context, dbTx dbtx, year int, months []int) ([]int
 		out = append(out, month)
 	}
 	return out, rows.Err()
+}
+
+// rowStatus maps a row's status word from the sheet to the database value. An
+// empty word (an export from before the Status column) takes the default, done
+// is the value meaning "paid" or "received". The second result is false for a
+// word the importer does not know; the row then takes the default.
+func rowStatus(raw, done string) (string, bool) {
+	switch raw {
+	case "":
+		return done, true
+	case "expected":
+		return "expected", true
+	case done:
+		return done, true
+	}
+	return done, false
+}
+
+// resolveDestination reads a transaction row's savings destination. A row that
+// names something the database would not accept (an unknown, archived or
+// carryover pot, an unknown kid, a kid without a valid owner, or both a pot and
+// a kid) yields no destination and a reason, which the caller reports before
+// importing the row without one. Never creates a pot or kid.
+func resolveDestination(ctx context.Context, dbTx dbtx, tx TxRow) (*ledger.Destination, string, error) {
+	switch {
+	case tx.DestPot == "" && tx.DestKid == "":
+		return nil, "", nil
+	case tx.DestPot != "" && tx.DestKid != "":
+		return nil, "names both a savings pot and a kid", nil
+	case tx.DestPot != "":
+		potID, found, err := lookupSavingsPot(ctx, dbTx, tx.DestPot)
+		if err != nil {
+			return nil, "", err
+		}
+		if !found {
+			return nil, fmt.Sprintf("savings pot %q does not exist, is archived or is the carryover pot", tx.DestPot), nil
+		}
+		return &ledger.Destination{PotID: &potID}, "", nil
+	}
+	if tx.DestOwner != "ours" && tx.DestOwner != "theirs" {
+		return nil, fmt.Sprintf("kid %q needs an owner (ons or kind)", tx.DestKid), nil
+	}
+	kidID, found, err := lookupKid(ctx, dbTx, tx.DestKid)
+	if err != nil {
+		return nil, "", err
+	}
+	if !found {
+		return nil, fmt.Sprintf("kid %q does not exist or is archived", tx.DestKid), nil
+	}
+	owner := tx.DestOwner
+	return &ledger.Destination{KidID: &kidID, Owner: &owner}, "", nil
+}
+
+// lookupSavingsPot finds a normal, non-archived pot by name, the only kind a
+// transaction or withdrawal may use. Carryover pots never receive or pay out
+// savings through an import.
+func lookupSavingsPot(ctx context.Context, dbTx dbtx, name string) (int64, bool, error) {
+	var id int64
+	err := dbTx.QueryRow(ctx,
+		`SELECT id FROM pots WHERE name=$1 AND kind='normal' AND archived_at IS NULL ORDER BY id LIMIT 1`, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
+}
+
+// lookupKid finds a non-archived kid by name.
+func lookupKid(ctx context.Context, dbTx dbtx, name string) (int64, bool, error) {
+	var id int64
+	err := dbTx.QueryRow(ctx,
+		`SELECT id FROM kids WHERE name=$1 AND archived_at IS NULL ORDER BY id LIMIT 1`, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return id, true, nil
 }
 
 func firstOfMonth(year, month int) string {
@@ -757,20 +947,39 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 // wipe deletes every period for the year — pot_ledger, pot_splits,
 // transactions, budget_lines and income_entries all reference periods(id)
 // ON DELETE CASCADE (migration 0001), so one statement is enough.
-func wipe(ctx context.Context, dbTx dbtx, year int) error {
-	// Same refusal as the per-month clear: deleting the year's periods would
-	// cascade away every deposit linked to one of its transactions.
-	var linked int64
-	if err := dbTx.QueryRow(ctx,
-		`SELECT count(*) FROM transactions t JOIN periods p ON p.id = t.period_id
-		 WHERE p.year=$1 AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL)`, year).Scan(&linked); err != nil {
+//
+// Deleting the periods cascades to every transaction and, through
+// transaction_id, to the savings deposit linked to each one. The import
+// restores those links only for months in linkSafe (the workbook states their
+// destinations), so a linked transaction in any other month refuses the wipe.
+func wipe(ctx context.Context, dbTx dbtx, year int, linkSafe map[int]bool) error {
+	rows, err := dbTx.Query(ctx,
+		`SELECT DISTINCT p.month FROM transactions t JOIN periods p ON p.id = t.period_id
+		 WHERE p.year=$1 AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL)
+		 ORDER BY p.month`, year)
+	if err != nil {
 		return fmt.Errorf("check linked transactions: %w", err)
 	}
-	if linked > 0 {
-		return &ValidationError{
-			Message: fmt.Sprintf("year %d has transactions linked to savings pots/kids; re-importing would remove those deposits", year)}
+	var unsafe []int
+	for rows.Next() {
+		var month int
+		if err := rows.Scan(&month); err != nil {
+			rows.Close()
+			return fmt.Errorf("check linked transactions: %w", err)
+		}
+		if !linkSafe[month] {
+			unsafe = append(unsafe, month)
+		}
 	}
-	_, err := dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("check linked transactions: %w", err)
+	}
+	if len(unsafe) > 0 {
+		return &ValidationError{Month: unsafe[0],
+			Message: fmt.Sprintf("year %d has transactions linked to savings pots/kids in a month this workbook does not state their destinations for; re-importing would remove those deposits", year)}
+	}
+	_, err = dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
 	return err
 }
 

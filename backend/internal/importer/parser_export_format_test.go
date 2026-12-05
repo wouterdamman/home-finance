@@ -230,6 +230,151 @@ func TestParseExportSheetReportsBadAmounts(t *testing.T) {
 	}
 }
 
+// TestParseExportFormatWithoutLinkColumns: a sheet from before the Status,
+// Spaarpot, Kind and Eigenaar columns and the withdrawal section existed must
+// still parse; its rows come out as "no status, no destination".
+func TestParseExportFormatWithoutLinkColumns(t *testing.T) {
+	path := writeSheet(t, "2026-07", exportFixture())
+	sheets, _, err := DetectAndParse(path)
+	if err != nil {
+		t.Fatalf("DetectAndParse: %v", err)
+	}
+	var det *SheetData
+	for i := range sheets {
+		if sheets[i].Kind == "Details" {
+			det = &sheets[i]
+		}
+	}
+	if det == nil {
+		t.Fatal("no Details sheet")
+	}
+	if det.HasLinkColumns {
+		t.Error("HasLinkColumns: want false for a sheet without Spaarpot/Kind")
+	}
+	if det.HasWithdrawalSection {
+		t.Error("HasWithdrawalSection: want false when the section is absent")
+	}
+	if len(det.Withdrawals) != 0 {
+		t.Errorf("withdrawals: want none, got %+v", det.Withdrawals)
+	}
+	if len(det.Txs) != 3 {
+		t.Fatalf("transactions: want 3, got %d", len(det.Txs))
+	}
+	for _, tx := range det.Txs {
+		if tx.Status != "" || tx.DestPot != "" || tx.DestKid != "" || tx.DestOwner != "" {
+			t.Errorf("old-format transaction %q: want no status and no destination, got %+v", tx.Description, tx)
+		}
+	}
+	for _, itx := range det.IncomeTxs {
+		if itx.Status != "" {
+			t.Errorf("old-format income transaction %q: want empty status, got %q", itx.Description, itx.Status)
+		}
+	}
+}
+
+// TestParseExportFormatWithLinkColumns: a sheet with the link columns and the
+// withdrawal section yields every status, destination and withdrawal, with
+// Dutch cell words normalized and the kid owner mapped to ours/theirs.
+func TestParseExportFormatWithLinkColumns(t *testing.T) {
+	rows := []exportRow{
+		{"Juli 2026"},
+		{},
+		{"Inkomsten"},
+		{"Bron", "Bedrag"},
+		{"Salaris", 2500.0},
+		{"Totaal inkomsten", 2500.0},
+		{},
+		{"Uitgaven"},
+		{"Categorie", "Bedrag", "Type"},
+		{"Boodschappen", 250.0, "Boekingen"},
+		{"Totaal uitgaven", 250.0},
+		{},
+		{"Surplus", 2250.0},
+		{},
+		{"Transacties"},
+		{"Datum", "Categorie", "Omschrijving", "Bedrag", "Status", "Spaarpot", "Kind", "Eigenaar"},
+		{"2026-07-03", "Boodschappen", "AH", 100.0, "Betaald", "Noodfonds", "", ""},
+		{"2026-07-04", "Boodschappen", "Cadeau", 50.0, "Verwacht", "Noodfonds", "", ""},
+		{"2026-07-05", "Boodschappen", "Speelgoed", 20.0, "Betaald", "", "Lize", "kind"},
+		{"2026-07-06", "Boodschappen", "Zak", 10.0, "Betaald", "", "Stan", "ons"},
+		{"2026-07-07", "Boodschappen", "Losse", 5.0, "Betaald", "", "", ""},
+		{},
+		{"Inkomsten transacties"},
+		{"Datum", "Bron", "Omschrijving", "Bedrag", "Status"},
+		{"2026-07-05", "Salaris", "Bonus", 300.0, "Verwacht"},
+		{"2026-07-06", "Salaris", "Premie", 200.0, "Ontvangen"},
+		{},
+		{"Opnames spaargeld"},
+		{"Datum", "Spaarpot", "Omschrijving", "Bedrag"},
+		{"2026-07-12", "Noodfonds", "Auto", 500.0},
+		{"Totaal opnames", 500.0},
+		{},
+		{"Surplus", 2250.0},
+	}
+	path := writeSheet(t, "2026-07", rows)
+
+	sheets, _, err := DetectAndParse(path)
+	if err != nil {
+		t.Fatalf("DetectAndParse: %v", err)
+	}
+	var det *SheetData
+	for i := range sheets {
+		if sheets[i].Kind == "Details" {
+			det = &sheets[i]
+		}
+	}
+	if det == nil {
+		t.Fatal("no Details sheet")
+	}
+	if !det.HasLinkColumns {
+		t.Error("HasLinkColumns: want true")
+	}
+	if !det.HasWithdrawalSection {
+		t.Error("HasWithdrawalSection: want true")
+	}
+	if len(det.Problems) != 0 {
+		t.Errorf("problems: want none, got %v", det.Problems)
+	}
+
+	if len(det.Txs) != 5 {
+		t.Fatalf("transactions: want 5, got %+v", det.Txs)
+	}
+	type want struct {
+		status, pot, kid, owner string
+		cents                   int64
+	}
+	wantTx := []want{
+		{status: "paid", pot: "Noodfonds", cents: 10000},
+		{status: "expected", pot: "Noodfonds", cents: 5000},
+		{status: "paid", kid: "Lize", owner: "theirs", cents: 2000},
+		{status: "paid", kid: "Stan", owner: "ours", cents: 1000},
+		{status: "paid", cents: 500},
+	}
+	for i, w := range wantTx {
+		tx := det.Txs[i]
+		if tx.Status != w.status || tx.DestPot != w.pot || tx.DestKid != w.kid || tx.DestOwner != w.owner || tx.AmountCents != w.cents {
+			t.Errorf("transaction %d: want %+v, got status=%q pot=%q kid=%q owner=%q cents=%d",
+				i, w, tx.Status, tx.DestPot, tx.DestKid, tx.DestOwner, tx.AmountCents)
+		}
+	}
+
+	if len(det.IncomeTxs) != 2 {
+		t.Fatalf("income transactions: want 2, got %+v", det.IncomeTxs)
+	}
+	if det.IncomeTxs[0].Status != "expected" || det.IncomeTxs[1].Status != "received" {
+		t.Errorf("income transaction statuses: want expected+received, got %q+%q",
+			det.IncomeTxs[0].Status, det.IncomeTxs[1].Status)
+	}
+
+	if len(det.Withdrawals) != 1 {
+		t.Fatalf("withdrawals: want 1, got %+v", det.Withdrawals)
+	}
+	wd := det.Withdrawals[0]
+	if wd.PotName != "Noodfonds" || wd.Date != "2026-07-12" || wd.Description != "Auto" || wd.AmountCents != 50000 {
+		t.Errorf("withdrawal: want Noodfonds 2026-07-12 Auto 50000, got %+v", wd)
+	}
+}
+
 func TestDetectAndParseRejectsUnknownWorkbook(t *testing.T) {
 	path := writeSheet(t, "Notities", []exportRow{{"iets anders"}})
 	if _, _, err := DetectAndParse(path); err == nil {
