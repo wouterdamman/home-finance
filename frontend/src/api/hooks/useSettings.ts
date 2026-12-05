@@ -208,6 +208,7 @@ export function usePotLedger(potId: number | undefined) {
 function invalidatePotEntryDependents(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['pot-ledger'] })
   qc.invalidateQueries({ queryKey: ['pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['trends-pot-balances'] })
   qc.invalidateQueries({ queryKey: ['year-summary'] })
   qc.invalidateQueries({ queryKey: ['period'] })
   qc.invalidateQueries({ queryKey: ['periods'] })

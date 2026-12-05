@@ -180,6 +180,8 @@ export function useDeletePeriod(periodId: number, year: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['year-summary', year] })
       qc.invalidateQueries({ queryKey: ['periods', year] })
+      // Deleting a month removes its linked deposits and booked withdrawals from pot and kid ledgers.
+      invalidateSavingsLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
   })
@@ -282,7 +284,7 @@ export function useImportXLSX() {
       qc.invalidateQueries({ queryKey: ['categories'] })
       qc.invalidateQueries({ queryKey: ['income-sources'] })
       qc.invalidateQueries({ queryKey: ['pots'] })
-      invalidatePotLedgerQueries(qc)
+      invalidateSavingsLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
   })
