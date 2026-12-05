@@ -26,8 +26,12 @@ export interface Period {
 
 export interface SavingsWithdrawal {
   id: number
-  potId: number
-  potName: string
+  kind: 'pot' | 'kid'
+  potId: number | null
+  potName: string | null
+  kidId: number | null
+  kidName: string | null
+  owner: 'ours' | 'theirs' | null
   amountCents: number
   description: string
   entryDate: string
@@ -156,6 +160,7 @@ export interface KidLedgerEntry {
   runningTheirsCents: number
   transactionId: number | null
   link: { year: number; month: number; categoryId: number } | null
+  bookedPeriod: { id: number; year: number; month: number; status: 'open' | 'closed' } | null
 }
 
 export interface YearSummaryMonth {

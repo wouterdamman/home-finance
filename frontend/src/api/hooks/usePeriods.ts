@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notifications } from '@mantine/notifications'
 import { api } from '../client'
 import i18n from '../../i18n/index'
-import { invalidatePeriodAggregates, invalidatePotLedgerQueries } from '../../lib/queryInvalidation'
+import { invalidatePeriodAggregates, invalidatePotLedgerQueries, invalidateSavingsLedgerQueries } from '../../lib/queryInvalidation'
 import type {
   Period,
   MonthOverview,
@@ -113,12 +113,15 @@ export function useMonthOverview(periodId: number | undefined) {
   })
 }
 
-export interface CreateSavingsWithdrawalInput {
-  potId: number
+interface SavingsWithdrawalCommon {
   amountCents: number
   description: string
   entryDate: string
 }
+
+export type CreateSavingsWithdrawalInput =
+  | ({ potId: number } & SavingsWithdrawalCommon)
+  | ({ kidId: number; owner: 'ours' | 'theirs' } & SavingsWithdrawalCommon)
 
 export function useCreateSavingsWithdrawal(periodId: number) {
   const qc = useQueryClient()
@@ -130,7 +133,7 @@ export function useCreateSavingsWithdrawal(periodId: number) {
       qc.invalidateQueries({ queryKey: ['periods'] })
       qc.invalidateQueries({ queryKey: ['year-summary'] })
       invalidatePeriodAggregates(qc)
-      invalidatePotLedgerQueries(qc)
+      invalidateSavingsLedgerQueries(qc)
     },
   })
 }

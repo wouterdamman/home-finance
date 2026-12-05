@@ -210,9 +210,12 @@
     "savingsWithdrawals": "Savings withdrawals",
     "addWithdrawal": "Add withdrawal",
     "withdrawalPot": "Pot",
+    "withdrawalSource": "Source",
+    "groupPots": "Pots",
+    "groupKids": "Kids",
     "surplusFormula": "Income − expenses + withdrawals",
     "noWithdrawals": "No withdrawals booked",
-    "deleteWithdrawalConfirm": "Delete this withdrawal from the pot ledger? It will no longer count toward this month’s surplus.",
+    "deleteWithdrawalConfirm": "Delete this withdrawal? It will no longer count toward this month’s surplus.",
     "totalWithdrawals": "Total withdrawals"
   },
   "tx": {
@@ -290,6 +293,7 @@
     "entry_adjustment": "Adjustment",
     "entry_opening_balance": "Opening balance",
     "reportedBalance": "Bank balance",
+    "depositsViaMonth": "Deposits are entered in the month (Sparen kinderen) and appear here automatically.",
     "reportedAsOf": "as of {{date}}",
     "updateReportedBalance": "Update bank balance",
     "diff": "Δ",

@@ -283,15 +283,20 @@ export function useKidLedger(kidId: number | undefined) {
   })
 }
 
+// A kid withdrawal can be booked into a month, so it changes that month's
+// surplus and every aggregate, just like a pot entry does.
+function invalidateKidEntryDependents(qc: ReturnType<typeof useQueryClient>, kidId?: number) {
+  qc.invalidateQueries({ queryKey: kidId == null ? ['kid-ledger'] : ['kid-ledger', kidId] })
+  qc.invalidateQueries({ queryKey: ['kid-balances'] })
+  invalidatePotEntryDependents(qc)
+}
+
 export function useCreateKidLedgerEntry(kidId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { owner: 'ours' | 'theirs'; entryType: string; amountCents: number; description: string; entryDate?: string }) =>
+    mutationFn: (body: { owner: 'ours' | 'theirs'; entryType: string; amountCents: number; description: string; entryDate?: string; periodId?: number }) =>
       api.post(`/api/kids/${kidId}/entries`, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }
 
@@ -300,20 +305,16 @@ export function useUpdateKidLedgerEntry(kidId: number) {
   return useMutation({
     mutationFn: ({ id, owner, amountCents }: { id: number; owner: 'ours' | 'theirs'; amountCents: number }) =>
       api.patch(`/api/kid-entries/${id}`, { owner, amountCents }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }
 
-export function useDeleteKidLedgerEntry(kidId: number) {
+// kidId is optional: the month overview deletes a booked kid withdrawal without
+// knowing which kid page is cached, so it refreshes every kid ledger.
+export function useDeleteKidLedgerEntry(kidId?: number) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/api/kid-entries/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }

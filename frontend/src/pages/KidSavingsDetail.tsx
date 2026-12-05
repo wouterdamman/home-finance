@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   Title, Text, Group, Badge, Skeleton, Alert, Table, Button, Box,
-  NumberInput, ActionIcon, Stack, Paper, TextInput, Select, SegmentedControl,
+  NumberInput, ActionIcon, Stack, Paper, TextInput, Select, SegmentedControl, Switch,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { DateInput } from '@mantine/dates'
@@ -15,6 +15,7 @@ import {
   useKidBalances, useKidLedger, useCreateKidLedgerEntry,
   useUpdateKidLedgerEntry, useDeleteKidLedgerEntry, useUpdateKidReportedBalance,
 } from '../api/hooks/useSettings'
+import { usePeriods } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
 import MoneyText from '../components/MoneyText'
 import EmptyState from '../components/EmptyState'
@@ -36,12 +37,21 @@ const ENTRY_TYPE_COLORS: Record<string, string> = {
 }
 
 const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'adjustment', 'opening_balance']
-// Entries booked from a transaction belong to it; only manual entries are editable here.
-const isEditableEntry = (e: { entryType: string; transactionId: number | null }) =>
-  MANUAL_ENTRY_TYPES.includes(e.entryType) && e.transactionId == null
+// Deposits are booked in the month (they arrive via a savings withdrawal there,
+// or a transaction), so new entries here never offer 'deposit'. Old manual
+// deposits stay in MANUAL_ENTRY_TYPES so they remain editable.
+const NEW_ENTRY_TYPES = ['withdrawal', 'adjustment', 'opening_balance']
+// Entries booked from a transaction belong to it; only manual entries are editable here,
+// and nothing booked into a closed month can change.
+const isEditableEntry = (e: { entryType: string; transactionId: number | null; bookedPeriod?: { status: 'open' | 'closed' } | null }) =>
+  MANUAL_ENTRY_TYPES.includes(e.entryType) && e.transactionId == null && e.bookedPeriod?.status !== 'closed'
 
 function parseCents(v: number | string): number {
   return parseToCents(String(v)) ?? 0
+}
+
+function formatPeriodLabel(year: number, month: number): string {
+  return `${String(month).padStart(2, '0')}/${year}`
 }
 
 export default function KidSavingsDetail() {
@@ -62,10 +72,14 @@ export default function KidSavingsDetail() {
   const updateReported = useUpdateKidReportedBalance()
 
   const [owner, setOwner] = useState<'ours' | 'theirs'>('ours')
-  const [entryType, setEntryType] = useState<string | null>('deposit')
+  const [entryType, setEntryType] = useState<string | null>('withdrawal')
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
   const [entryDate, setEntryDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
+  const [bookInMonth, setBookInMonth] = useState(false)
+  const [bookPeriodId, setBookPeriodId] = useState<string | null>(null)
+  const bookYear = entryDate ? dayjs(entryDate).year() : dayjs().year()
+  const { data: bookYearPeriods } = usePeriods(bookYear)
   const [addSheetOpen, setAddSheetOpen] = useState(false)
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null)
   const [editOwner, setEditOwner] = useState<'ours' | 'theirs'>('ours')
@@ -87,15 +101,34 @@ export default function KidSavingsDetail() {
     [t('kids.theirs')]: e.runningTheirsCents / 100,
   }))
 
+  const openBookPeriods = (bookYearPeriods ?? []).filter((p) => p.status === 'open')
+  const bookPeriodOptions = openBookPeriods.map((p) => ({ value: String(p.id), label: formatPeriodLabel(p.year, p.month) }))
+  const entryDay = dayjs(entryDate ?? undefined)
+  const defaultBookPeriod = openBookPeriods.find((p) => p.year === entryDay.year() && p.month === entryDay.month() + 1)
+  const selectedBookPeriodId = bookPeriodId ?? (defaultBookPeriod ? String(defaultBookPeriod.id) : null)
+  const bookingActive = entryType === 'withdrawal' && bookInMonth
+  const bookingPeriodId = bookingActive && selectedBookPeriodId ? Number(selectedBookPeriodId) : undefined
+  const bookBlocked = bookingActive && bookingPeriodId === undefined
+  const changeEntryDate = (v: string | null) => { setEntryDate(v); setBookPeriodId(null) }
+
+  const bookingControls = (
+    <>
+      <Switch label={t('pots.bookInMonth')} checked={bookInMonth} onChange={(e) => setBookInMonth(e.currentTarget.checked)} />
+      {bookInMonth && (
+        <Select label={t('pots.bookMonth')} data={bookPeriodOptions} value={selectedBookPeriodId} onChange={setBookPeriodId} allowDeselect={false} />
+      )}
+    </>
+  )
+
   const handleAdd = () => {
-    if (!entryType) return
+    if (!entryType || bookBlocked) return
     const cents = parseCents(amount)
     if (!cents) {
       notifications.show({ color: 'red', message: t('kids.amountRequired') })
       return
     }
     createEntry.mutate(
-      { owner, entryType, amountCents: cents, description, entryDate: entryDate ?? undefined },
+      { owner, entryType, amountCents: cents, description, entryDate: entryDate ?? undefined, periodId: bookingPeriodId },
       {
         onSuccess: () => { setAmount(''); setDescription(''); setAddSheetOpen(false) },
         onError: (err: unknown) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }),
@@ -256,6 +289,21 @@ export default function KidSavingsDetail() {
                   <>
                     {`${e.entryDate ? dayjs(e.entryDate).format('DD-MM-YYYY') : ''} · ${t(`kids.${e.owner}`)}`}
                     {e.link && <> · <LinkedEntryBadge link={e.link} namespace="kids" /></>}
+                    {e.bookedPeriod && (
+                      <>
+                        {' · '}
+                        <Badge
+                          component={Link}
+                          to={`/months/${e.bookedPeriod.year}/${e.bookedPeriod.month}`}
+                          size="xs"
+                          variant="light"
+                          color="blue"
+                          onClick={(ev) => ev.stopPropagation()}
+                        >
+                          {t('pots.bookedIn', { month: formatPeriodLabel(e.bookedPeriod.year, e.bookedPeriod.month) })}
+                        </Badge>
+                      </>
+                    )}
                   </>
                 }
                 trailing={
@@ -276,18 +324,20 @@ export default function KidSavingsDetail() {
         )}
 
         <BottomSheet opened={addSheetOpen} onClose={() => setAddSheetOpen(false)} title={t('kids.booking')}>
+          <Text size="xs" c="dimmed">{t('kids.depositsViaMonth')}</Text>
           {ownerControl}
           <Select
             label={t('kids.type')}
-            data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
+            data={NEW_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}
           />
+          {entryType === 'withdrawal' && bookingControls}
           <DateInput
             label={t('common.date')}
             value={entryDate}
-            onChange={setEntryDate}
+            onChange={changeEntryDate}
             valueFormat="DD-MM-YYYY"
           />
           <TextInput
@@ -305,7 +355,7 @@ export default function KidSavingsDetail() {
             hideControls
             placeholder="0,00"
           />
-          <Button loading={createEntry.isPending} onClick={handleAdd}>{t('kids.book')}</Button>
+          <Button loading={createEntry.isPending} disabled={bookBlocked} onClick={handleAdd}>{t('kids.book')}</Button>
         </BottomSheet>
 
         <BottomSheet opened={editingEntryId !== null} onClose={() => setEditingEntryId(null)} title={t('common.edit')}>
@@ -383,12 +433,13 @@ export default function KidSavingsDetail() {
 
       <Paper shadow="xs" p="md" withBorder>
         <Title order={4} mb="sm">{t('kids.ledger')}</Title>
+        <Text size="xs" c="dimmed" mb="xs">{t('kids.depositsViaMonth')}</Text>
 
         <Group gap="xs" align="flex-end" mb="md">
           {ownerControl}
           <Select
             label={t('kids.type')}
-            data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
+            data={NEW_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
             allowDeselect={false}
@@ -397,7 +448,7 @@ export default function KidSavingsDetail() {
           <DateInput
             label={t('common.date')}
             value={entryDate}
-            onChange={setEntryDate}
+            onChange={changeEntryDate}
             valueFormat="DD-MM-YYYY"
             w={140}
           />
@@ -418,8 +469,17 @@ export default function KidSavingsDetail() {
             placeholder="0,00"
             w={140}
           />
-          <ActionIcon size="lg" variant="filled" aria-label={t('kids.book')} loading={createEntry.isPending} onClick={handleAdd}>+</ActionIcon>
+          <ActionIcon size="lg" variant="filled" aria-label={t('kids.book')} loading={createEntry.isPending} disabled={bookBlocked} onClick={handleAdd}>+</ActionIcon>
         </Group>
+
+        {entryType === 'withdrawal' && (
+          <Group gap="xs" align="flex-end" mb="md">
+            <Switch label={t('pots.bookInMonth')} checked={bookInMonth} onChange={(e) => setBookInMonth(e.currentTarget.checked)} />
+            {bookInMonth && (
+              <Select label={t('pots.bookMonth')} data={bookPeriodOptions} value={selectedBookPeriodId} onChange={setBookPeriodId} allowDeselect={false} w={160} />
+            )}
+          </Group>
+        )}
 
         {entries.length === 0 ? (
           <EmptyState message={t('kids.noEntries')} />
@@ -465,9 +525,14 @@ export default function KidSavingsDetail() {
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Group gap="xs">
+                    <Group gap={6} wrap="nowrap">
                       <Text size="sm">{e.description}</Text>
                       {e.link && <LinkedEntryBadge link={e.link} namespace="kids" />}
+                      {e.bookedPeriod && (
+                        <Badge component={Link} to={`/months/${e.bookedPeriod.year}/${e.bookedPeriod.month}`} size="xs" variant="light" color="blue">
+                          {t('pots.bookedIn', { month: formatPeriodLabel(e.bookedPeriod.year, e.bookedPeriod.month) })}
+                        </Badge>
+                      )}
                     </Group>
                   </Table.Td>
                   <Table.Td ta="right">
