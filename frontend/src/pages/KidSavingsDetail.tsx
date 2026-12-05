@@ -282,6 +282,7 @@ export default function KidSavingsDetail() {
             data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
+            allowDeselect={false}
           />
           <DateInput
             label={t('common.date')}
@@ -390,6 +391,7 @@ export default function KidSavingsDetail() {
             data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`kids.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
+            allowDeselect={false}
             w={160}
           />
           <DateInput

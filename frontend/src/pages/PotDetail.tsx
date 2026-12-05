@@ -254,6 +254,7 @@ export default function PotDetail() {
             data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
+            allowDeselect={false}
           />
           {entryType === 'withdrawal' && (
             <>
@@ -357,6 +358,7 @@ export default function PotDetail() {
             data={MANUAL_ENTRY_TYPES.map((v) => ({ value: v, label: t(`pots.entry_${v}`) }))}
             value={entryType}
             onChange={setEntryType}
+            allowDeselect={false}
             w={160}
           />
           <DateInput
