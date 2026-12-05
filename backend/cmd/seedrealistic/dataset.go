@@ -31,10 +31,14 @@ type KidSpec struct {
 	ReportedBalanceDate  *string `json:"reportedBalanceDate"`
 }
 
+// PotSpec describes a savings pot. A savings target is optional and only
+// allowed on a normal pot; TargetDate is YYYY-MM-DD.
 type PotSpec struct {
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	SortOrder int    `json:"sortOrder"`
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`
+	SortOrder   int     `json:"sortOrder"`
+	TargetCents *int64  `json:"targetCents,omitempty"`
+	TargetDate  *string `json:"targetDate,omitempty"`
 }
 
 // MasterSpec describes a category or an income source; both tables carry the
@@ -188,6 +192,19 @@ func (ds *Dataset) Validate() []string {
 			carryovers++
 		default:
 			add("pot %q: unknown kind %q", pot.Name, pot.Kind)
+		}
+		if pot.TargetCents != nil || pot.TargetDate != nil {
+			if pot.Kind != "normal" {
+				add("pot %q: a savings target is only allowed on a normal pot, not %s", pot.Name, pot.Kind)
+			}
+			if pot.TargetCents == nil || *pot.TargetCents <= 0 {
+				add("pot %q: targetCents must be set and positive", pot.Name)
+			}
+			if pot.TargetDate == nil {
+				add("pot %q: targetDate must be set with targetCents", pot.Name)
+			} else if _, err := time.Parse(dateLayout, *pot.TargetDate); err != nil {
+				add("pot %q: targetDate %q: %v", pot.Name, *pot.TargetDate, err)
+			}
 		}
 		potKinds[pot.Name] = pot.Kind
 	}

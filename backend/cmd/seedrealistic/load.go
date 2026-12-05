@@ -166,9 +166,18 @@ func insertMasterdata(ctx context.Context, pool *pgxpool.Pool, ds *Dataset) erro
 	defer tx.Rollback(ctx)
 
 	for _, p := range ds.Pots {
+		var targetDate *time.Time
+		if p.TargetDate != nil {
+			t, err := time.Parse(dateLayout, *p.TargetDate)
+			if err != nil {
+				return fmt.Errorf("pot %q: %w", p.Name, err)
+			}
+			targetDate = &t
+		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO pots (name, kind, sort_order) VALUES ($1, $2, $3)`,
-			p.Name, p.Kind, p.SortOrder); err != nil {
+			`INSERT INTO pots (name, kind, sort_order, target_cents, target_date)
+			 VALUES ($1, $2, $3, $4, $5)`,
+			p.Name, p.Kind, p.SortOrder, p.TargetCents, targetDate); err != nil {
 			return fmt.Errorf("pot %q: %w", p.Name, err)
 		}
 	}

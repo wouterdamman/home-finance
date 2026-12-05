@@ -26,7 +26,7 @@ func TestValidateRejectsBrokenDataset(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds.Years[0].Months[0].Splits[0].Percentage += 10
-	ds.Years[0].Months[0].Transactions[0].Category = "Onbekend"
+	ds.Years[0].Months[0].Transactions[0].Category = "Unknown"
 	deposit := -1
 	for i, e := range ds.PotLedger {
 		if e.EntryType == "deposit" {
@@ -52,11 +52,39 @@ func TestValidateRejectsDanglingDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ds.Years[0].Months[0].Transactions[0].DestPot = "Bestaat niet"
+	ds.Years[0].Months[0].Transactions[0].DestPot = "Does not exist"
 
 	problems := strings.Join(ds.Validate(), "\n")
-	if !strings.Contains(problems, `destPot "Bestaat niet" does not name a normal savings pot`) {
+	if !strings.Contains(problems, `destPot "Does not exist" does not name a normal savings pot`) {
 		t.Errorf("expected a dangling destPot problem, got:\n%s", problems)
+	}
+}
+
+func TestValidateRejectsInvalidPotTarget(t *testing.T) {
+	ds, err := parseDataset(datasetJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Target on the carryover pot, with a malformed date on a normal pot.
+	zero := int64(0)
+	bad := "2027-13-45"
+	for i := range ds.Pots {
+		switch ds.Pots[i].Kind {
+		case "carryover":
+			ds.Pots[i].TargetCents = &zero
+			ds.Pots[i].TargetDate = &bad
+		case "normal":
+			if ds.Pots[i].TargetCents != nil {
+				ds.Pots[i].TargetDate = &bad
+			}
+		}
+	}
+
+	problems := strings.Join(ds.Validate(), "\n")
+	for _, want := range []string{"only allowed on a normal pot", "targetCents must be set and positive", "targetDate"} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("expected a problem containing %q, got:\n%s", want, problems)
+		}
 	}
 }
 

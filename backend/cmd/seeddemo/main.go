@@ -242,7 +242,7 @@ func wipeExisting(ctx context.Context, tx pgx.Tx) error {
 		return fmt.Errorf("delete category_aliases: %w", err)
 	}
 	// Guarded by NOT EXISTS: a same-named row this tool doesn't own (e.g. a
-	// real category called "Boodschappen" from an actual year's import)
+	// real category called "Groceries" from an actual year's import)
 	// must survive if anything other than what we just deleted still
 	// references it — the FK would refuse the delete anyway, but checking
 	// up front means an unrelated year's masterdata is silently left alone
@@ -300,7 +300,7 @@ func incomeSourceNames() []string {
 }
 
 func categoryAliasNames() []string {
-	return []string{"Bunq", "AH Bezorgservice"}
+	return []string{"Online Bank", "Main Street Delivery"}
 }
 
 // categoryNamesByTier splits categorySpecs() into children (non-empty

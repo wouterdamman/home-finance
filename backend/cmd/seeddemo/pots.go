@@ -36,11 +36,11 @@ func ptr[T any](v T) *T { return &v }
 func potSpecs() []potSpec {
 	return []potSpec{
 		{
-			name: "Buffer", kind: "normal",
+			name: "Emergency fund", kind: "normal",
 			depositMonths: []int{2, 5, 10}, depositAmountMin: 8000, depositAmountMax: 30000,
 		},
 		{
-			name: "Vakantiepot", kind: "normal",
+			name: "Holiday pot", kind: "normal",
 			targetCents: ptr[int64](300000), targetDate: ptr(time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)),
 			depositMonths: []int{3, 8}, depositAmountMin: 15000, depositAmountMax: 40000,
 			// Withdrawal scheduled after the (fixed, non-meaningful)
@@ -50,15 +50,15 @@ func potSpecs() []potSpec {
 			withdrawalMonths: []int{10}, withdrawalFracMin: 0.3, withdrawalFracMax: 0.5,
 		},
 		{
-			name: "Autofonds", kind: "normal",
+			name: "Car fund", kind: "normal",
 			targetCents: ptr[int64](500000), targetDate: ptr(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)),
 			depositMonths: []int{4, 11}, depositAmountMin: 10000, depositAmountMax: 25000,
 			withdrawalMonths: []int{12}, withdrawalFracMin: 0.2, withdrawalFracMax: 0.4,
 		},
 		{
-			name: "Verbouwpot", kind: "normal",
+			name: "Renovation pot", kind: "normal",
 			// Many withdrawals (8), all dated after the fixed 2026-07-23
-			// allocation date — Verbouwpot has no deposits of its own, so
+			// allocation date — renovation pot has no deposits of its own, so
 			// before that date it has only whatever partial-month
 			// allocations it already received, which isn't a safe base to
 			// withdraw from.
@@ -66,12 +66,12 @@ func potSpecs() []potSpec {
 			withdrawalFracMin: 0.1, withdrawalFracMax: 0.3,
 		},
 		{
-			name: "Cadeaupot", kind: "normal",
+			name: "Gift pot", kind: "normal",
 			depositMonths: []int{6, 12}, depositAmountMin: 5000, depositAmountMax: 15000,
 			withdrawalMonths: []int{12}, withdrawalFracMin: 0.2, withdrawalFracMax: 0.35,
 		},
 		{
-			name: "Overschot", kind: "carryover",
+			name: "Carryover", kind: "carryover",
 			depositMonths: []int{5}, depositAmountMin: 10000, depositAmountMax: 20000,
 		},
 	}
@@ -145,7 +145,7 @@ type ledgerEvent struct {
 }
 
 // seedPotLedgerForPot builds and inserts one pot's full ledger: at most one
-// opening_balance (Buffer only), that pot's share of each closed period's
+// opening_balance (emergency fund only), that pot's share of each closed period's
 // allocation (skipping noLedgerMonth entirely), and its deposits/pending
 // withdrawals. Withdrawal amounts are computed as a random fraction of the
 // running balance at the moment they occur, during a single chronological
@@ -154,14 +154,14 @@ func (s *seeder) seedPotLedgerForPot(potIdx int, spec potSpec, unitsByMonth map[
 	potID := s.potID[spec.name]
 	var events []ledgerEvent
 
-	if spec.name == "Buffer" {
+	if spec.name == "Emergency fund" {
 		events = append(events, ledgerEvent{
 			date:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			entryType: "opening_balance", amount: 150000,
-			description: "Startsaldo buffer",
+			description: "Opening balance emergency fund",
 		})
 	}
-	if spec.name == "Autofonds" {
+	if spec.name == "Car fund" {
 		// Dated after the April deposit's random day (max day 24, see the
 		// depositMonths loop below), so the real chronological order always
 		// has something to adjust against.
@@ -169,7 +169,7 @@ func (s *seeder) seedPotLedgerForPot(potIdx int, spec potSpec, unitsByMonth map[
 		events = append(events, ledgerEvent{
 			date:      d,
 			entryType: "adjustment", amount: -500,
-			description: "Correctie afronding",
+			description: "Rounding correction",
 		})
 	}
 
@@ -183,7 +183,7 @@ func (s *seeder) seedPotLedgerForPot(potIdx int, spec potSpec, unitsByMonth map[
 		events = append(events, ledgerEvent{
 			date:      allocationDate,
 			entryType: "allocation", amount: cents, periodID: &periodID,
-			description: fmt.Sprintf("Automatische verdeling %s", monthName(month)),
+			description: fmt.Sprintf("Automatic allocation %s", monthName(month)),
 		})
 	}
 
@@ -197,7 +197,7 @@ func (s *seeder) seedPotLedgerForPot(potIdx int, spec potSpec, unitsByMonth map[
 		events = append(events, ledgerEvent{
 			date:      d,
 			entryType: "deposit", amount: amount,
-			description: "Handmatige inleg",
+			description: "Manual deposit",
 		})
 	}
 	for _, month := range spec.withdrawalMonths {
@@ -209,7 +209,7 @@ func (s *seeder) seedPotLedgerForPot(potIdx int, spec potSpec, unitsByMonth map[
 		events = append(events, ledgerEvent{
 			date:      d,
 			entryType: "withdrawal", pending: true,
-			description: "Onttrekking",
+			description: "Withdrawal",
 		})
 	}
 

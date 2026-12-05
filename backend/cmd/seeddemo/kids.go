@@ -51,15 +51,15 @@ func (s *seeder) seedKidSavings() error {
 		date        time.Time
 	}
 	entries := []entry{
-		{"ours", "opening_balance", 50000, "Startsaldo", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
-		{"ours", "deposit", 2500, "Maandelijkse inleg januari", time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)},
-		{"ours", "deposit", 2500, "Maandelijkse inleg april", time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC)},
-		{"ours", "deposit", 2500, "Maandelijkse inleg augustus", time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)},
-		{"ours", "withdrawal", -3000, "Nieuwe fiets", time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)},
-		{"theirs", "opening_balance", 30000, "Startsaldo kinderrekening", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
-		{"theirs", "deposit", 1500, "Zakgeld opa en oma", time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)},
-		{"theirs", "deposit", 2000, "Verjaardagsgeld", time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)},
-		{"theirs", "adjustment", -200, "Correctie rente", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
+		{"ours", "opening_balance", 50000, "Opening balance", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"ours", "deposit", 2500, "Monthly deposit January", time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)},
+		{"ours", "deposit", 2500, "Monthly deposit April", time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC)},
+		{"ours", "deposit", 2500, "Monthly deposit August", time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC)},
+		{"ours", "withdrawal", -3000, "New bicycle", time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)},
+		{"theirs", "opening_balance", 30000, "Opening balance kids account", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"theirs", "deposit", 1500, "Pocket money from grandpa and grandma", time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)},
+		{"theirs", "deposit", 2000, "Birthday money", time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC)},
+		{"theirs", "adjustment", -200, "Interest correction", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
 	}
 
 	for _, kidID := range kidIDs {
