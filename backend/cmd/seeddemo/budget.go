@@ -5,33 +5,33 @@ import (
 	"time"
 )
 
-// overigRecurringGroups are spelling-variant groups for the Overig catch-all
+// otherRecurringGroups are spelling-variant groups for the Other catch-all
 // category: the same real-world merchant, typed differently each time, so
 // grouping/normalization logic downstream has something realistic to chew
 // on.
-var overigRecurringGroups = [][]string{
-	{"Bol.com", "bol.com ", "BOL.COM"},
-	{"Albert Heijn", "albert heijn", "ALBERT HEIJN "},
-	{"Action", "action", "ACTION "},
-	{"Kruidvat", "kruidvat ", "KRUIDVAT"},
-	{"Etos", "etos ", "ETOS"},
+var otherRecurringGroups = [][]string{
+	{"Online Mall", "online mall ", "ONLINE MALL"},
+	{"Main Street Market", "main street market", "MAIN STREET MARKET "},
+	{"Bargain Bazaar", "bargain bazaar", "BARGAIN BAZAAR "},
+	{"City Drugstore", "city drugstore ", "CITY DRUGSTORE"},
+	{"Health Corner", "health corner ", "HEALTH CORNER"},
 }
 
-// overigOneOffDescriptions are one-off, non-recurring Overig transactions.
-var overigOneOffDescriptions = []string{
-	"Verjaardagscadeau buurman", "Reparatie fiets", "Planten tuincentrum",
-	"Koffie onderweg", "Parkeergarage centrum", "Schoolspullen", "Boek",
-	"App store aankoop", "Snack onderweg", "Taxi", "Fotoafdruk", "Postzegels",
-	"Cadeaubon", "Statiegeld automaat", "Speelgoedwinkel", "Verf klussen",
-	"Markt kraam", "Tweedehands aankoop", "Reparatie telefoon", "Batterijen",
-	"Sleutel bijmaken", "Kaarsen", "Puzzelboek", "Donatie goed doel",
-	"Lunch onderweg", "Treinkaartje los", "Fietsreparatie", "Horeca fooi",
-	"Diverse aankoop", "Winkelcentrum overig",
+// otherOneOffDescriptions are one-off, non-recurring Other transactions.
+var otherOneOffDescriptions = []string{
+	"Neighbour birthday gift", "Bike repair", "Plants from garden center",
+	"Coffee on the go", "Downtown parking garage", "School supplies", "Book",
+	"App store purchase", "Snack on the go", "Taxi", "Photo print", "Stamps",
+	"Gift card", "Bottle deposit machine", "Toy store", "Paint for DIY",
+	"Market stall", "Second-hand purchase", "Phone repair", "Batteries",
+	"Key cutting", "Candles", "Puzzle book", "Charity donation",
+	"Lunch on the go", "Single train ticket", "Bicycle service", "Tip at restaurant",
+	"Miscellaneous purchase", "Shopping mall miscellaneous",
 }
 
 // seedBudgetLinesAndTransactions inserts a budget_lines row for every
 // (period, category) pair, then the ~900 transactions: a handful per
-// category per month, plus the ~300 that pile into "Overig".
+// category per month, plus the ~300 that pile into "Other".
 func (s *seeder) seedBudgetLinesAndTransactions() error {
 	for month := 1; month <= 12; month++ {
 		periodID := s.periodID[month]
@@ -55,7 +55,7 @@ func (s *seeder) seedBudgetLinesAndTransactions() error {
 				}
 			}
 
-			if spec.name == "Overig" {
+			if spec.name == "Other" {
 				continue // handled below, once we know the per-month share
 			}
 			n := spec.txPerMonthMin
@@ -75,15 +75,15 @@ func (s *seeder) seedBudgetLinesAndTransactions() error {
 			}
 		}
 	}
-	return s.seedOverigTransactions()
+	return s.seedOtherTransactions()
 }
 
-// seedOverigTransactions spreads ~300 transactions across all 12 months
-// into the Overig category: a mix of inconsistently-spelled recurring
+// seedOtherTransactions spreads ~300 transactions across all 12 months
+// into the Other category: a mix of inconsistently-spelled recurring
 // merchants and one-off purchases.
-func (s *seeder) seedOverigTransactions() error {
+func (s *seeder) seedOtherTransactions() error {
 	const target = 300
-	catID := s.categoryID["Overig"]
+	catID := s.categoryID["Other"]
 	perMonth := target / 12
 	remaining := target - perMonth*12
 
@@ -97,10 +97,10 @@ func (s *seeder) seedOverigTransactions() error {
 		for i := 0; i < count; i++ {
 			var desc string
 			if seedRand.Intn(3) == 0 { // ~1/3 recurring-but-inconsistent merchants
-				group := overigRecurringGroups[seedRand.Intn(len(overigRecurringGroups))]
+				group := otherRecurringGroups[seedRand.Intn(len(otherRecurringGroups))]
 				desc = group[seedRand.Intn(len(group))]
 			} else {
-				desc = overigOneOffDescriptions[seedRand.Intn(len(overigOneOffDescriptions))]
+				desc = otherOneOffDescriptions[seedRand.Intn(len(otherOneOffDescriptions))]
 			}
 			amount := randRange(300, 12000)
 			if err := s.insertTransaction(periodID, catID, amount, desc, month); err != nil {

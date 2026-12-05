@@ -8,6 +8,25 @@ import (
 	"github.com/wouterdamman/home-finance/internal/domain"
 )
 
+func TestComputeSurplus_IncludesBookedWithdrawals(t *testing.T) {
+	cases := []struct {
+		name                string
+		income, expense, wd int64
+		want                int64
+	}{
+		{"no withdrawals is income minus expense", 100000, 120708, 0, -20708},
+		{"booked withdrawal adds to surplus", 100000, 120708, 70000, 49292},
+		{"withdrawal can cover an overspent month", 50000, 90000, 40000, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := domain.ComputeSurplus(tc.income, tc.expense, tc.wd); got != tc.want {
+				t.Fatalf("ComputeSurplus(%d, %d, %d) = %d, want %d", tc.income, tc.expense, tc.wd, got, tc.want)
+			}
+		})
+	}
+}
+
 func sumAllocs(allocs []domain.SplitAllocation) int64 {
 	var s int64
 	for _, a := range allocs {

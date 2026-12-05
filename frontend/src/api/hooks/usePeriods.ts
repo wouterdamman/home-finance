@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { notifications } from '@mantine/notifications'
 import { api } from '../client'
 import i18n from '../../i18n/index'
-import { invalidatePeriodAggregates, invalidatePotLedgerQueries } from '../../lib/queryInvalidation'
+import { invalidatePeriodAggregates, invalidatePotLedgerQueries, invalidateSavingsLedgerQueries } from '../../lib/queryInvalidation'
 import type {
   Period,
   MonthOverview,
@@ -113,6 +113,31 @@ export function useMonthOverview(periodId: number | undefined) {
   })
 }
 
+interface SavingsWithdrawalCommon {
+  amountCents: number
+  description: string
+  entryDate: string
+}
+
+export type CreateSavingsWithdrawalInput =
+  | ({ potId: number } & SavingsWithdrawalCommon)
+  | ({ kidId: number; owner: 'ours' | 'theirs' } & SavingsWithdrawalCommon)
+
+export function useCreateSavingsWithdrawal(periodId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CreateSavingsWithdrawalInput) =>
+      api.post(`/api/periods/${periodId}/savings-withdrawals`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['period', periodId] })
+      qc.invalidateQueries({ queryKey: ['periods'] })
+      qc.invalidateQueries({ queryKey: ['year-summary'] })
+      invalidatePeriodAggregates(qc)
+      invalidateSavingsLedgerQueries(qc)
+    },
+  })
+}
+
 export function useCreatePeriod() {
   const qc = useQueryClient()
   return useMutation({
@@ -155,6 +180,8 @@ export function useDeletePeriod(periodId: number, year: number) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['year-summary', year] })
       qc.invalidateQueries({ queryKey: ['periods', year] })
+      // Deleting a month removes its linked deposits and booked withdrawals from pot and kid ledgers.
+      invalidateSavingsLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
   })
@@ -257,7 +284,7 @@ export function useImportXLSX() {
       qc.invalidateQueries({ queryKey: ['categories'] })
       qc.invalidateQueries({ queryKey: ['income-sources'] })
       qc.invalidateQueries({ queryKey: ['pots'] })
-      invalidatePotLedgerQueries(qc)
+      invalidateSavingsLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
   })

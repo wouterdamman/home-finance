@@ -37,6 +37,9 @@ import:
 seed-demo:
 	cd backend && go run ./cmd/seeddemo $(ARGS)
 
+seed-realistic:
+	cd backend && go run ./cmd/seedrealistic --wipe-all
+
 # ── Frontend ─────────────────────────────────────────────────────
 frontend-build:
 	cd frontend && npm install && npm run build

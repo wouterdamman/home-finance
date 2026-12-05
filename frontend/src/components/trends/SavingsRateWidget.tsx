@@ -28,13 +28,15 @@ function SavingsRateWidget({ year }: Props) {
 
   const chartData = months.map((label, i) => {
     const row = data.months.find((m) => m.month === i + 1)
+    // Income minus expenses, NOT surplusCents: the surplus now includes booked
+    // savings withdrawals, which are not saving.
     // A month with zero income has an undefined savings rate (division by
     // zero) — rendered as a gap in the line (null + connectNulls={false}),
     // never as a misleading 0%.
     // Percentage POINTS, not a 0..1 fraction: niceAxisTicksSigned rounds
     // each tick to two decimals, so on fractions a step below 0.01 collapses
     // consecutive ticks into duplicate labels (0%, 1%, 1%, 2%, 2%).
-    const rate = row && row.incomeTotalCents > 0 ? (row.surplusCents / row.incomeTotalCents) * 100 : null
+    const rate = row && row.incomeTotalCents > 0 ? ((row.incomeTotalCents - row.expenseTotalCents) / row.incomeTotalCents) * 100 : null
     return { month: label, [seriesName]: rate }
   })
 

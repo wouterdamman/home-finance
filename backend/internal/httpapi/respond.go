@@ -23,6 +23,12 @@ func Error(w http.ResponseWriter, status int, code, msg string) {
 	JSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 
+// ErrorWithDetails is Error plus a structured details payload for callers that
+// need to show the user which rows caused the failure.
+func ErrorWithDetails(w http.ResponseWriter, status int, code, msg string, details any) {
+	JSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": msg, "details": details}})
+}
+
 // dbError logs the real driver error server-side and returns a generic message
 // to the caller. Raw pgx errors name tables, columns, constraints and — on a
 // unique violation — the conflicting value itself, so they must never reach a

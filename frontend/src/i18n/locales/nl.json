@@ -35,7 +35,8 @@
     "lockConfirm": "Definitief vergrendelen",
     "unlockConfirm": "Ontgrendelen",
     "prevYear": "Vorig jaar",
-    "nextYear": "Volgend jaar"
+    "nextYear": "Volgend jaar",
+    "withdrawals": "Opnames"
   },
   "trends": {
     "title": "Trends",
@@ -199,7 +200,41 @@
     "noTrackedCategories": "Geen budgetregel in deze maand houdt losse transacties bij. Zet bijhouden aan bij een categorie in het maandoverzicht.",
     "noItemizedSources": "Geen inkomstenbron in deze maand is uitgesplitst. Markeer een bron als uitgesplitst in Instellingen.",
     "deleteTransactionConfirm": "\"{{description}}\" verwijderen? Dit kan niet ongedaan worden gemaakt.",
-    "splitAmountNeedsSurplus": "Bedragen kun je alleen invoeren bij een positief overschot — pas anders het percentage aan."
+    "splitAmountNeedsSurplus": "Bedragen kun je alleen invoeren bij een positief overschot — pas anders het percentage aan.",
+    "expectedBlockCloseTitle": "Maand heeft nog verwachte transacties",
+    "expectedBlockClose": "Markeer deze als betaald/ontvangen of verwijder ze voordat je de maand afsluit.",
+    "expectedKindExpense": "Uitgave",
+    "expectedKindIncome": "Inkomen",
+    "goToTransactions": "Naar transacties",
+    "goToIncome": "Naar inkomsten",
+    "savingsWithdrawals": "Opnames spaargeld",
+    "addWithdrawal": "Opname toevoegen",
+    "withdrawalPot": "Pot",
+    "withdrawalSource": "Van",
+    "groupPots": "Potten",
+    "groupKids": "Kinderen",
+    "noWithdrawals": "Geen opnames geboekt",
+    "deleteWithdrawalConfirm": "Deze opname verwijderen? Ze telt dan niet meer mee in het overschot van deze maand.",
+    "totalWithdrawals": "Totaal opnames"
+  },
+  "tx": {
+    "status": {
+      "expected": "Verwacht",
+      "paid": "Betaald",
+      "received": "Ontvangen"
+    },
+    "markPaid": "Markeer betaald",
+    "markReceived": "Markeer ontvangen",
+    "markExpected": "Terug naar verwacht",
+    "paidDate": "Betaaldatum",
+    "receivedDate": "Ontvangstdatum",
+    "destination": {
+      "none": "Geen",
+      "pot": "Pot",
+      "kid": "Kind",
+      "label": "Bestemming"
+    },
+    "deleteLinkedConfirm": "Dit verwijdert ook de gekoppelde storting."
   },
   "pots": {
     "title": "Spaarpotjes",
@@ -225,13 +260,19 @@
     "entry_carryover_out": "Doorlopen",
     "entry_withdrawal": "Opname",
     "entry_deposit": "Storting",
+    "entry_interest": "Rente",
     "entry_adjustment": "Correctie",
     "entry_opening_balance": "Beginsaldo",
+    "depositsViaMonth": "Stortingen komen via de maand: een betaalde uitgave met deze pot als bestemming.",
     "target": "Spaardoel",
     "targetDate": "Streefdatum",
     "targetProgress": "{{percent}}% van doel",
     "totalSavedLabel": "Totaal gespaard ({{count}} potjes)",
-    "amountRequired": "Vul een bedrag in."
+    "amountRequired": "Vul een bedrag in.",
+    "bookInMonth": "Boeken in maand",
+    "bookedIn": "Geboekt in {{month}}",
+    "bookMonth": "Maand",
+    "linkedEntry": "Via maand {{month}}"
   },
   "kids": {
     "title": "Sparen kinderen",
@@ -249,14 +290,17 @@
     "ours": "Van ons",
     "theirs": "Van hen",
     "entry_deposit": "Storting",
+    "entry_interest": "Rente",
     "entry_withdrawal": "Opname",
     "entry_adjustment": "Correctie",
     "entry_opening_balance": "Beginsaldo",
     "reportedBalance": "Banksaldo",
+    "depositsViaMonth": "Stortingen voer je in als transactie in de maand; ze verschijnen hier vanzelf.",
     "reportedAsOf": "per {{date}}",
     "updateReportedBalance": "Banksaldo bijwerken",
     "diff": "Δ",
-    "matches": "Klopt met banksaldo"
+    "matches": "Klopt met banksaldo",
+    "linkedEntry": "Via maand {{month}}"
   },
   "settings": {
     "title": "Instellingen",
@@ -367,7 +411,10 @@
     "scopeKidsRead": "Spaarpotten kinderen (lezen)",
     "scopePotsRead": "Spaarpotjes (lezen)",
     "scopePeriodsRead": "Maandtotalen (lezen)",
-    "scopeYearsRead": "Jaartotalen (lezen)"
+    "scopeYearsRead": "Jaartotalen (lezen)",
+    "savingsPot": "Spaarpot",
+    "savingsPotHelp": "Uitgaven op deze categorie worden ook als storting in deze pot geboekt. Alleen voor itemized categorieën.",
+    "presetTarget": "Bestemming"
   },
   "export": {
     "description": "Download inkomsten, uitgaven en transacties van een heel jaar of geselecteerde maanden als Excel-bestand.",

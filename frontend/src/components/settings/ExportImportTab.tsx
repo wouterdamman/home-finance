@@ -29,7 +29,9 @@ export default function ExportImportTab() {
   const monthOptions = monthNames.slice(1).map((label, i) => ({ value: String(i + 1), label }))
 
   const handleDownload = () => {
-    const query = scope === 'months' && months.length > 0 ? `?months=${months.join(',')}` : ''
+    const lang = i18n.language.startsWith('nl') ? 'nl' : 'en'
+    const monthsParam = scope === 'months' && months.length > 0 ? `&months=${months.join(',')}` : ''
+    const query = `?lang=${lang}${monthsParam}`
     const a = document.createElement('a')
     a.href = `/api/export/years/${year}${query}`
     document.body.appendChild(a)

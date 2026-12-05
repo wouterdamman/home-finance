@@ -19,3 +19,13 @@ export function invalidatePotLedgerQueries(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['pot-ledger'] })
   qc.invalidateQueries({ queryKey: ['trends-pot-balances'] })
 }
+
+// A transaction with a destination writes (or removes) a linked deposit in a
+// pot or kid ledger, so every savings balance and ledger view can change.
+export function invalidateSavingsLedgerQueries(qc: QueryClient) {
+  qc.invalidateQueries({ queryKey: ['pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['pot-ledger'] })
+  qc.invalidateQueries({ queryKey: ['trends-pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['kid-balances'] })
+  qc.invalidateQueries({ queryKey: ['kid-ledger'] })
+}

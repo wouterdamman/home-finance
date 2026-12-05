@@ -35,7 +35,8 @@
     "lockConfirm": "Lock permanently",
     "unlockConfirm": "Unlock",
     "prevYear": "Previous year",
-    "nextYear": "Next year"
+    "nextYear": "Next year",
+    "withdrawals": "Withdrawals"
   },
   "trends": {
     "title": "Trends",
@@ -199,7 +200,41 @@
     "noTrackedCategories": "No budget line in this month tracks individual transactions yet. Turn tracking on for a category in the month overview.",
     "noItemizedSources": "No income source in this month is itemised yet. Mark a source as itemised in Settings.",
     "deleteTransactionConfirm": "Delete \"{{description}}\"? This cannot be undone.",
-    "splitAmountNeedsSurplus": "Amounts can only be entered when the surplus is positive — adjust the percentage instead."
+    "splitAmountNeedsSurplus": "Amounts can only be entered when the surplus is positive — adjust the percentage instead.",
+    "expectedBlockCloseTitle": "Month still has expected transactions",
+    "expectedBlockClose": "Mark these as paid/received or delete them before closing the month.",
+    "expectedKindExpense": "Expense",
+    "expectedKindIncome": "Income",
+    "goToTransactions": "Go to transactions",
+    "goToIncome": "Go to income",
+    "savingsWithdrawals": "Savings withdrawals",
+    "addWithdrawal": "Add withdrawal",
+    "withdrawalPot": "Pot",
+    "withdrawalSource": "Source",
+    "groupPots": "Pots",
+    "groupKids": "Kids",
+    "noWithdrawals": "No withdrawals booked",
+    "deleteWithdrawalConfirm": "Delete this withdrawal? It will no longer count toward this month’s surplus.",
+    "totalWithdrawals": "Total withdrawals"
+  },
+  "tx": {
+    "status": {
+      "expected": "Expected",
+      "paid": "Paid",
+      "received": "Received"
+    },
+    "markPaid": "Mark paid",
+    "markReceived": "Mark received",
+    "markExpected": "Back to expected",
+    "paidDate": "Payment date",
+    "receivedDate": "Received date",
+    "destination": {
+      "none": "None",
+      "pot": "Pot",
+      "kid": "Kid",
+      "label": "Destination"
+    },
+    "deleteLinkedConfirm": "This also removes the linked deposit."
   },
   "pots": {
     "title": "Savings Pots",
@@ -225,13 +260,19 @@
     "entry_carryover_out": "Carryover",
     "entry_withdrawal": "Withdrawal",
     "entry_deposit": "Deposit",
+    "entry_interest": "Interest",
     "entry_adjustment": "Adjustment",
     "entry_opening_balance": "Opening balance",
+    "depositsViaMonth": "Deposits are entered in the month (a paid expense with this pot as destination) and appear here automatically.",
     "target": "Savings goal",
     "targetDate": "Target date",
     "targetProgress": "{{percent}}% of goal",
     "totalSavedLabel": "Total saved ({{count}} pots)",
-    "amountRequired": "Enter an amount."
+    "amountRequired": "Enter an amount.",
+    "bookInMonth": "Book in month",
+    "bookedIn": "Booked in {{month}}",
+    "bookMonth": "Month",
+    "linkedEntry": "Via month {{month}}"
   },
   "kids": {
     "title": "Kids Savings",
@@ -249,14 +290,17 @@
     "ours": "Ours",
     "theirs": "Theirs",
     "entry_deposit": "Deposit",
+    "entry_interest": "Interest",
     "entry_withdrawal": "Withdrawal",
     "entry_adjustment": "Adjustment",
     "entry_opening_balance": "Opening balance",
     "reportedBalance": "Bank balance",
+    "depositsViaMonth": "Deposits are entered as transactions in the month and appear here automatically.",
     "reportedAsOf": "as of {{date}}",
     "updateReportedBalance": "Update bank balance",
     "diff": "Δ",
-    "matches": "Matches bank balance"
+    "matches": "Matches bank balance",
+    "linkedEntry": "Via month {{month}}"
   },
   "settings": {
     "title": "Settings",
@@ -367,7 +411,10 @@
     "scopeKidsRead": "Kids savings balances (read)",
     "scopePotsRead": "Savings pots balances (read)",
     "scopePeriodsRead": "Month totals (read)",
-    "scopeYearsRead": "Year totals (read)"
+    "scopeYearsRead": "Year totals (read)",
+    "savingsPot": "Savings pot",
+    "savingsPotHelp": "Expenses booked in this category are also deposited into this pot. Only for itemized categories.",
+    "presetTarget": "Destination"
   },
   "export": {
     "description": "Download income, expenses and transactions for a whole year or selected months as an Excel file.",

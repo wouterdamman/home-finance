@@ -55,6 +55,7 @@ type yearTotals struct {
 	PeriodsClosed              int   `json:"periodsClosed"`
 	IncomeCents                int64 `json:"incomeCents"`
 	ExpenseCents               int64 `json:"expenseCents"`
+	WithdrawalsCents           int64 `json:"withdrawalsCents"`
 	SurplusCents               int64 `json:"surplusCents"`
 	AverageMonthlySurplusCents int64 `json:"averageMonthlySurplusCents"`
 }
@@ -68,7 +69,8 @@ func (s *Server) queryYearTotals(ctx context.Context, only *int) ([]yearTotals, 
 		), pt AS (
 		  SELECT p.year, p.status,
 		    (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id) AS inc,
-		    (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id) AS exp
+		    (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id) AS exp,
+		    `+domain.BookedWithdrawalsForPeriodSQL("p.id")+` AS wd
 		  FROM periods p WHERE ($1::int IS NULL OR p.year=$1)
 		)
 		SELECT ys.year,
@@ -76,7 +78,8 @@ func (s *Server) queryYearTotals(ctx context.Context, only *int) ([]yearTotals, 
 		  (COUNT(pt.year) FILTER (WHERE pt.status='open'))::int,
 		  (COUNT(pt.year) FILTER (WHERE pt.status='closed'))::int,
 		  COALESCE(SUM(pt.inc),0)::BIGINT,
-		  COALESCE(SUM(pt.exp),0)::BIGINT
+		  COALESCE(SUM(pt.exp),0)::BIGINT,
+		  COALESCE(SUM(pt.wd),0)::BIGINT
 		FROM ys LEFT JOIN pt ON pt.year=ys.year
 		WHERE ($1::int IS NULL OR ys.year=$1)
 		GROUP BY ys.year ORDER BY ys.year`, only)
@@ -87,10 +90,10 @@ func (s *Server) queryYearTotals(ctx context.Context, only *int) ([]yearTotals, 
 	out := make([]yearTotals, 0)
 	for rows.Next() {
 		var y yearTotals
-		if err := rows.Scan(&y.Year, &y.Locked, &y.PeriodsOpen, &y.PeriodsClosed, &y.IncomeCents, &y.ExpenseCents); err != nil {
+		if err := rows.Scan(&y.Year, &y.Locked, &y.PeriodsOpen, &y.PeriodsClosed, &y.IncomeCents, &y.ExpenseCents, &y.WithdrawalsCents); err != nil {
 			return nil, err
 		}
-		y.SurplusCents = y.IncomeCents - y.ExpenseCents
+		y.SurplusCents = domain.ComputeSurplus(y.IncomeCents, y.ExpenseCents, y.WithdrawalsCents)
 		y.AverageMonthlySurplusCents = averageMonthlySurplus(y.SurplusCents, y.PeriodsOpen+y.PeriodsClosed)
 		out = append(out, y)
 	}

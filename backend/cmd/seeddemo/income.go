@@ -6,7 +6,7 @@ import (
 )
 
 // incomeSourceSpec describes one of the 8 invented income sources. Exactly
-// two (Belastingdienst, Energieleverancier) are itemized: for those, amounts
+// two (Tax authority, Energy supplier) are itemized: for those, amounts
 // come from income_transactions line items instead of a flat monthly
 // amount, matching domain.EffectiveIncomeCentsSQL.
 type incomeSourceSpec struct {
@@ -37,60 +37,60 @@ func activeMonths(spec incomeSourceSpec) []int {
 func incomeSourceSpecs() []incomeSourceSpec {
 	return []incomeSourceSpec{
 		{
-			name: "Salaris Mila",
+			name: "Salary Mila",
 			monthAmount: func(month int) int64 {
 				base := randRange(290000, 312000)
-				if month == 5 { // vakantiegeld spike
+				if month == 5 { // holiday pay spike
 					base += randRange(170000, 195000)
 				}
 				return base
 			},
 		},
 		{
-			name: "Salaris Joris",
+			name: "Salary Joris",
 			monthAmount: func(month int) int64 {
 				return randRange(258000, 284000)
 			},
 		},
 		{
-			name: "Kinderbijslag",
+			name: "Child benefit",
 			monthAmount: func(month int) int64 {
 				return randRange(24800, 26200)
 			},
 		},
 		{
-			name: "Laadpaal vergoeding",
+			name: "Charger reimbursement",
 			monthAmount: func(month int) int64 {
 				return randRange(3800, 9200)
 			},
 		},
 		{
-			name: "Cashback creditcard",
+			name: "Credit card cashback",
 			monthAmount: func(month int) int64 {
 				return randRange(900, 4100)
 			},
 		},
 		{
-			name: "Verhuur garagebox",
+			name: "Garage rental",
 			monthAmount: func(month int) int64 {
 				return 12000
 			},
 		},
 		{
-			name:             "Belastingdienst",
+			name:             "Tax authority",
 			isItemized:       true,
 			months:           []int{1, 2, 3, 4}, // stops after April
-			itemDescriptions: []string{"Kinderopvangtoeslag", "Hypotheekrenteaftrek", "IACK", "Teruggave inkomstenbelasting", "Zorgtoeslag correctie"},
+			itemDescriptions: []string{"Childcare allowance", "Mortgage interest relief", "Earned income credit", "Income tax refund", "Health allowance correction"},
 			itemAmountMin:    4500,
 			itemAmountMax:    38000,
 			itemsPerMonthMin: 2,
 			itemsPerMonthMax: 4,
 		},
 		{
-			name:             "Energieleverancier",
+			name:             "Energy supplier",
 			isItemized:       true,
 			months:           []int{6, 7, 8, 9, 10, 11, 12}, // only starts in June
-			itemDescriptions: []string{"Teruggave voorschot", "Terugbetaling heffingskorting", "Teruggave jaarafrekening", "Correctie meterstand"},
+			itemDescriptions: []string{"Advance refund", "Tax credit repayment", "Annual statement refund", "Meter reading correction"},
 			itemAmountMin:    1500,
 			itemAmountMax:    16000,
 			itemsPerMonthMin: 1,
@@ -173,7 +173,7 @@ func (s *seeder) seedCarryoverIncome() error {
 	for _, month := range carryoverMonths {
 		prevMonth := month - 1
 		amount := randRange(3000, 22000)
-		label := fmt.Sprintf("Overschot %s", monthName(prevMonth))
+		label := fmt.Sprintf("Carryover from %s", monthName(prevMonth))
 		if _, err := s.tx.Exec(s.ctx,
 			`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, source_period_id)
 			 VALUES ($1,NULL,$2,$3,'carryover',$4)`,
@@ -185,13 +185,13 @@ func (s *seeder) seedCarryoverIncome() error {
 	return nil
 }
 
-var dutchMonthNames = []string{"", "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"}
+var monthNames = []string{"", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
 
 func monthName(month int) string {
 	if month < 1 || month > 12 {
 		return ""
 	}
-	return dutchMonthNames[month]
+	return monthNames[month]
 }
 
 // randRange returns a uniformly random int64 in [min, max], drawing from the

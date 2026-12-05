@@ -20,7 +20,21 @@ export interface Period {
   closedAt?: string
   incomeTotalCents?: number
   expenseTotalCents?: number
+  withdrawalsCents?: number
   surplusCents?: number
+}
+
+export interface SavingsWithdrawal {
+  id: number
+  kind: 'pot' | 'kid'
+  potId: number | null
+  potName: string | null
+  kidId: number | null
+  kidName: string | null
+  owner: 'ours' | 'theirs' | null
+  amountCents: number
+  description: string
+  entryDate: string
 }
 
 export interface IncomeEntry {
@@ -50,6 +64,14 @@ export interface BudgetLine {
   sortOrder: number
 }
 
+// Where a transaction's money goes. Request side carries ids only; the
+// response side (Transaction.destination) adds the display name.
+export type Destination = { potId: number } | { kidId: number; owner: 'ours' | 'theirs' }
+
+export type TransactionDestination =
+  | { potId: number; potName: string }
+  | { kidId: number; kidName: string; owner: 'ours' | 'theirs' }
+
 export interface Transaction {
   id: number
   periodId: number
@@ -57,6 +79,9 @@ export interface Transaction {
   amountCents: number
   description: string
   txDate?: string
+  status: 'expected' | 'paid'
+  destination: TransactionDestination | null
+  linkedEntryId: number | null
 }
 
 export interface IncomeTransaction {
@@ -66,6 +91,7 @@ export interface IncomeTransaction {
   amountCents: number
   description: string
   txDate?: string
+  status: 'expected' | 'received'
 }
 
 export interface PotSplit {
@@ -94,6 +120,9 @@ export interface PotLedgerEntry {
   description: string
   entryDate: string
   runningBalance: number
+  bookedPeriod?: { id: number; year: number; month: number; status: 'open' | 'closed' } | null
+  transactionId: number | null
+  link: { year: number; month: number; categoryId: number } | null
 }
 
 export interface MonthOverview {
@@ -102,6 +131,8 @@ export interface MonthOverview {
   incomeTotalCents: number
   budgetLines: BudgetLine[]
   expenseTotalCents: number
+  withdrawalsTotalCents: number
+  savingsWithdrawals: SavingsWithdrawal[]
   surplusCents: number
   splits: PotSplit[]
   splitPercentageTotal: string
@@ -127,6 +158,9 @@ export interface KidLedgerEntry {
   entryDate: string
   runningOursCents: number
   runningTheirsCents: number
+  transactionId: number | null
+  link: { year: number; month: number; categoryId: number } | null
+  bookedPeriod: { id: number; year: number; month: number; status: 'open' | 'closed' } | null
 }
 
 export interface YearSummaryMonth {
@@ -135,6 +169,7 @@ export interface YearSummaryMonth {
   status?: 'open' | 'closed'
   incomeTotalCents: number
   expenseTotalCents: number
+  withdrawalsCents: number
   surplusCents: number
 }
 
@@ -144,6 +179,7 @@ export interface YearSummary {
   months: YearSummaryMonth[]
   yearIncomeTotalCents: number
   yearExpenseTotalCents: number
+  yearWithdrawalsTotalCents: number
   yearSurplusCents: number
   potBalances: PotBalance[]
 }
@@ -211,10 +247,13 @@ export interface TrendsPotBalancesPot {
 export interface TrendsPotBalancesEntry {
   year: number
   month: number
-  // All three keyed by pot id as a string.
+  // All keyed by pot id as a string.
   balances: Record<string, number>
+  // Includes interest.
   inflow: Record<string, number>
   outflow: Record<string, number>
+  // Interest only; already part of inflow.
+  interest: Record<string, number>
 }
 
 export interface TrendsPotBalances {

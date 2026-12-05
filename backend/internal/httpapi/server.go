@@ -143,10 +143,14 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Post("/periods/{id}/transactions", s.handleCreateTransaction)
 			r.Put("/transactions/{id}", s.handleUpdateTransaction)
 			r.Delete("/transactions/{id}", s.handleDeleteTransaction)
+			r.Post("/transactions/{id}/mark-paid", s.handleMarkTransactionPaid)
+			r.Post("/transactions/{id}/mark-expected", s.handleMarkTransactionExpected)
 			r.Get("/periods/{id}/income-transactions", s.handleListIncomeTransactions)
 			r.Post("/periods/{id}/income-transactions", s.handleCreateIncomeTransaction)
 			r.Put("/income-transactions/{id}", s.handleUpdateIncomeTransaction)
 			r.Delete("/income-transactions/{id}", s.handleDeleteIncomeTransaction)
+			r.Post("/income-transactions/{id}/mark-received", s.handleMarkIncomeTransactionReceived)
+			r.Post("/income-transactions/{id}/mark-expected", s.handleMarkIncomeTransactionExpected)
 
 			// Splits
 			r.Put("/periods/{id}/splits", s.handleReplaceSplits)
@@ -160,6 +164,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Get("/categories/{id}/transaction-descriptions", s.handleListCategoryTransactionDescriptions)
 			r.Get("/categories/{id}/description-presets", s.handleListCategoryDescriptionPresets)
 			r.With(requireAdmin).Post("/categories/{id}/description-presets", s.handleCreateCategoryDescriptionPreset)
+			r.With(requireAdmin).Put("/category-description-presets/{id}", s.handleUpdateCategoryDescriptionPreset)
 			r.With(requireAdmin).Delete("/category-description-presets/{id}", s.handleDeleteCategoryDescriptionPreset)
 
 			// Category aliases (import Details-table header -> parent category)
@@ -188,6 +193,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Post("/pots/{id}/entries", s.handleCreatePotEntry)
 			r.Patch("/pot-entries/{id}", s.handleUpdatePotEntry)
 			r.Delete("/pot-entries/{id}", s.handleDeletePotEntry)
+			r.Post("/periods/{id}/savings-withdrawals", s.handleCreateSavingsWithdrawal)
 
 			// Kids savings
 			r.Get("/kids/balances", s.handleGetKidBalances)

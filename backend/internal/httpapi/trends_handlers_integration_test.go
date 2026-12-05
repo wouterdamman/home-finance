@@ -57,6 +57,7 @@ type trendsPotBalancesResponse struct {
 		Balances map[string]int64 `json:"balances"`
 		Inflow   map[string]int64 `json:"inflow"`
 		Outflow  map[string]int64 `json:"outflow"`
+		Interest map[string]int64 `json:"interest"`
 	} `json:"entries"`
 }
 
@@ -613,17 +614,16 @@ func TestTrendsPotBalancesAdjustmentClassifiedBySign(t *testing.T) {
 	}
 	c.decode(resp, &pot)
 
-	periodUp := createTestPeriod(t, c, year, 1)
-	periodDown := createTestPeriod(t, c, year, 2)
-
+	// Adjustments carry no period_id (pot_ledger_period_link_chk), so they are
+	// bucketed by entry_date, which is what this test pins down.
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO pot_ledger (pot_id,period_id,entry_type,amount_cents,description,entry_date) VALUES ($1,$2,'adjustment',2500,'Correction up','2089-01-10')`,
-		pot.ID, periodUp); err != nil {
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,'adjustment',2500,'Correction up','2089-01-10')`,
+		pot.ID); err != nil {
 		t.Fatalf("insert positive adjustment: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO pot_ledger (pot_id,period_id,entry_type,amount_cents,description,entry_date) VALUES ($1,$2,'adjustment',-1000,'Correction down','2089-02-10')`,
-		pot.ID, periodDown); err != nil {
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,'adjustment',-1000,'Correction down','2089-02-10')`,
+		pot.ID); err != nil {
 		t.Fatalf("insert negative adjustment: %v", err)
 	}
 

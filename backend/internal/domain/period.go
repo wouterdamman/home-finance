@@ -12,9 +12,30 @@ var (
 	ErrNextPeriodClosed      = errors.New("next_period_closed")
 )
 
-// ComputeSurplus returns income minus expenses.
-func ComputeSurplus(incomeCents, expenseCents int64) int64 {
-	return incomeCents - expenseCents
+// ComputeSurplus returns a period's surplus: income minus expenses plus the
+// savings withdrawals booked into the period. Withdrawals are passed positive.
+func ComputeSurplus(incomeCents, expenseCents, withdrawalCents int64) int64 {
+	return incomeCents - expenseCents + withdrawalCents
+}
+
+// BookedWithdrawalsForPeriodSQL is the single definition of "savings withdrawals
+// booked into a period": the positive sum of pot withdrawals and kid withdrawals
+// whose period_id is the given period. Only entry_type='withdrawal' rows count:
+// pot_ledger allocation/carryover_out rows also carry period_id and must not be
+// summed here. Both ledgers store withdrawals negative, hence the negation.
+//
+// periodExpr is a SQL expression for the period id (e.g. "$1" or "p.id"); the
+// result is a scalar expression, usable in a select list or a SELECT without FROM.
+func BookedWithdrawalsForPeriodSQL(periodExpr string) string {
+	return "((SELECT COALESCE(-SUM(pl.amount_cents),0) FROM pot_ledger pl WHERE pl.entry_type='withdrawal' AND pl.period_id=" + periodExpr + ")" +
+		" + (SELECT COALESCE(-SUM(kl.amount_cents),0) FROM kid_savings_ledger kl WHERE kl.entry_type='withdrawal' AND kl.period_id=" + periodExpr + "))"
+}
+
+// BookedWithdrawalsForYearSQL is BookedWithdrawalsForPeriodSQL summed over every
+// period of one year. yearExpr is a SQL expression for the year (e.g. "y.year").
+func BookedWithdrawalsForYearSQL(yearExpr string) string {
+	return "((SELECT COALESCE(-SUM(pl.amount_cents),0) FROM pot_ledger pl JOIN periods p ON p.id=pl.period_id WHERE pl.entry_type='withdrawal' AND p.year=" + yearExpr + ")" +
+		" + (SELECT COALESCE(-SUM(kl.amount_cents),0) FROM kid_savings_ledger kl JOIN periods p ON p.id=kl.period_id WHERE kl.entry_type='withdrawal' AND p.year=" + yearExpr + "))"
 }
 
 // EffectiveIncomeCentsSQL and EffectiveExpenseCentsSQL are the correlated-subquery

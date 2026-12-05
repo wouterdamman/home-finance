@@ -2,21 +2,25 @@ import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Title, Text, Group, Button, Badge, Skeleton, Alert, Table,
-  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal,
+  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal, TextInput, SegmentedControl,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
+import { DateInput } from '@mantine/dates'
 import { modals } from '@mantine/modals'
 import { IconTrash, IconX, IconDotsVertical, IconPlus, IconPencil, IconArrowsSort } from '@tabler/icons-react'
 import { notifications } from '@mantine/notifications'
 import { useTranslation } from 'react-i18next'
-import { useYearSummary, useMonthOverview, useClosePeriod, useReopenPeriod, useUpdateBudgetLine, useCreateBudgetLine, useDeleteBudgetLine, useDeletePeriod } from '../api/hooks/usePeriods'
+import dayjs from 'dayjs'
+import { useYearSummary, useMonthOverview, useClosePeriod, useReopenPeriod, useUpdateBudgetLine, useCreateBudgetLine, useDeleteBudgetLine, useDeletePeriod, useCreateSavingsWithdrawal } from '../api/hooks/usePeriods'
+import type { CreateSavingsWithdrawalInput } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
 import { useUpdateIncome, useDeleteIncome, useCreateIncome } from '../api/hooks/useIncomes'
 import { useReplaceSplits } from '../api/hooks/useSplits'
-import { useCategories, usePots, useIncomeSources } from '../api/hooks/useSettings'
+import { useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteKidLedgerEntry, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
+import { localizeCarryoverLabel } from '../lib/carryoverLabel'
 import { getErrorMessage } from '../api/client'
 import HeroStat from '../components/mobile/HeroStat'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
@@ -70,6 +74,18 @@ function SortControl({ mode, onChange }: { mode: SortMode; onChange: (mode: Sort
   )
 }
 
+interface ExpectedBlockItem {
+  kind: 'expense' | 'income'
+  id: number
+  name: string
+  description: string
+  amountCents: number
+}
+
+interface ExpectedBlockError {
+  body?: { error?: { code?: string; details?: { items?: ExpectedBlockItem[] } } }
+}
+
 export default function MonthOverview() {
   const { year, month } = useParams<{ year: string; month: string }>()
   const { t, i18n } = useTranslation()
@@ -117,7 +133,18 @@ export default function MonthOverview() {
   const { data: categories } = useCategories()
   const { data: incomeSources } = useIncomeSources()
   const { data: potsList } = usePots()
+  const { data: kidsList } = useKids()
   const [newSplitPotId, setNewSplitPotId] = useState<string | null>(null)
+  // 'pot:<id>' or 'kid:<id>'; null means "first available source".
+  const [wdSource, setWdSource] = useState<string | null>(null)
+  const [wdOwner, setWdOwner] = useState<'ours' | 'theirs'>('ours')
+  const [wdAmount, setWdAmount] = useState<number | string>('')
+  const [wdDescription, setWdDescription] = useState('')
+  const [wdDate, setWdDate] = useState<string | null>(null)
+  const [withdrawalSheetOpen, setWithdrawalSheetOpen] = useState(false)
+  const createWithdrawal = useCreateSavingsWithdrawal(periodId ?? 0)
+  const deletePotEntry = useDeletePotEntry()
+  const deleteKidEntry = useDeleteKidLedgerEntry()
 
   if (summary.isLoading || overviewQuery.isLoading) return <Skeleton h={600} mt="md" />
   if (summary.error || overviewQuery.error) return <Alert color="red">{t('common.error')}</Alert>
@@ -128,7 +155,11 @@ export default function MonthOverview() {
   )
   if (!overview) return <Skeleton h={600} />
 
-  const { period, incomes, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits } = overview
+  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents } = overview
+  // The stored carryover label is Dutch; show it in the interface language.
+  const incomes = overview.incomes.map(inc => (
+    inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
+  ))
   const isClosed = period.status === 'closed'
   const monthName = monthNames[m]
 
@@ -144,6 +175,57 @@ export default function MonthOverview() {
   const availableIncomeSources = (incomeSources ?? []).filter(s => !usedIncomeSourceIds.has(s.id))
   const incomeSourceById = new Map((incomeSources ?? []).map(s => [s.id, s] as const))
 
+  const withdrawalPots = (potsList ?? []).filter(p => p.kind === 'normal' && !p.archivedAt)
+  const withdrawalKids = (kidsList ?? []).filter(k => !k.archivedAt)
+  const withdrawalSourceData = [
+    { group: t('month.groupPots'), items: withdrawalPots.map(p => ({ value: `pot:${p.id}`, label: p.name })) },
+    { group: t('month.groupKids'), items: withdrawalKids.map(k => ({ value: `kid:${k.id}`, label: k.name })) },
+  ].filter(g => g.items.length > 0)
+  const effectiveWdSource = wdSource ?? withdrawalSourceData[0]?.items[0]?.value ?? null
+  const selectedWdSource = effectiveWdSource
+    ? { kind: effectiveWdSource.startsWith('kid:') ? 'kid' as const : 'pot' as const, id: Number(effectiveWdSource.split(':')[1]) }
+    : null
+  const firstOfMonth = dayjs(`${y}-${String(m).padStart(2, '0')}-01`)
+  const defaultWdDate = dayjs().isSame(firstOfMonth, 'month') ? dayjs().format('YYYY-MM-DD') : firstOfMonth.format('YYYY-MM-DD')
+  const withdrawalDate = wdDate ?? defaultWdDate
+  const canAddWithdrawal = !!selectedWdSource && parseCents(wdAmount) > 0 && !!withdrawalDate
+
+  const handleAddWithdrawal = () => {
+    if (!selectedWdSource) return
+    const cents = parseCents(wdAmount)
+    if (cents <= 0) {
+      notifications.show({ color: 'red', message: t('pots.amountRequired') })
+      return
+    }
+    const common = { amountCents: cents, description: wdDescription, entryDate: withdrawalDate }
+    const body: CreateSavingsWithdrawalInput = selectedWdSource.kind === 'kid'
+      ? { kidId: selectedWdSource.id, owner: wdOwner, ...common }
+      : { potId: selectedWdSource.id, ...common }
+    createWithdrawal.mutate(
+      body,
+      {
+        onSuccess: () => { setWdAmount(''); setWdDescription(''); setWithdrawalSheetOpen(false) },
+        onError: (err: unknown) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }),
+      },
+    )
+  }
+
+  const canDeleteWithdrawal = () => !isClosed
+  const withdrawalLabel = (w: { kind: 'pot' | 'kid'; potName: string | null; kidName: string | null; owner: 'ours' | 'theirs' | null }) =>
+    w.kind === 'kid'
+      ? `${w.kidName ?? ''} (${w.owner === 'theirs' ? t('kids.theirs') : t('kids.ours')})`
+      : (w.potName ?? '')
+
+  const handleDeleteWithdrawal = (w: { id: number; kind: 'pot' | 'kid' }) => modals.openConfirmModal({
+    title: t('month.savingsWithdrawals'),
+    children: <Text size="sm">{t('month.deleteWithdrawalConfirm')}</Text>,
+    labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
+    confirmProps: { color: 'red' },
+    onConfirm: () => (w.kind === 'kid' ? deleteKidEntry : deletePotEntry).mutate(w.id, {
+      onError: (err) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }),
+    }),
+  })
+
   const handleAddBudgetLine = () => {
     if (!newCategoryId) return
     const cat = categoryById.get(Number(newCategoryId))
@@ -155,12 +237,52 @@ export default function MonthOverview() {
     }, { onSuccess: () => { setNewCategoryId(null); setNewBudgetAmount('') } })
   }
 
+  const handleCloseError = (err: unknown) => {
+    const body = (err as ExpectedBlockError).body
+    if (body?.error?.code !== 'expected_transactions') return
+    notifications.hide('mutation-error')
+    const items = body.error.details?.items ?? []
+    const hasExpense = items.some(item => item.kind === 'expense')
+    const hasIncome = items.some(item => item.kind === 'income')
+    modals.open({
+      title: t('month.expectedBlockCloseTitle'),
+      children: (
+        <Stack gap="sm">
+          <Text size="sm">{t('month.expectedBlockClose')}</Text>
+          <Stack gap={4}>
+            {items.map(item => (
+              <Group key={`${item.kind}-${item.id}`} justify="space-between" wrap="nowrap" gap="xs">
+                <Text size="sm" truncate>
+                  <Text span size="xs" c="dimmed" mr="xs">{t(item.kind === 'income' ? 'month.expectedKindIncome' : 'month.expectedKindExpense')}</Text>
+                  {item.name}{item.description ? ` — ${item.description}` : ''}
+                </Text>
+                <MoneyText cents={item.amountCents} size="sm" />
+              </Group>
+            ))}
+          </Stack>
+          <Group justify="flex-end">
+            {hasExpense && (
+              <Button variant="light" onClick={() => { modals.closeAll(); navigate(`/months/${y}/${m}/transactions`) }}>
+                {t('month.goToTransactions')}
+              </Button>
+            )}
+            {hasIncome && (
+              <Button variant="light" onClick={() => { modals.closeAll(); navigate(`/months/${y}/${m}/income`) }}>
+                {t('month.goToIncome')}
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      ),
+    })
+  }
+
   const handleClose = () => modals.openConfirmModal({
     title: `${monthName} ${y} ${t('month.closeAction').toLowerCase()}`,
     children: <Text size="sm">{t('month.closingConfirm')}</Text>,
     labels: { confirm: t('month.closeAction'), cancel: t('common.cancel') },
     confirmProps: { color: 'green' },
-    onConfirm: () => closePeriod.mutate(undefined),
+    onConfirm: () => closePeriod.mutate(undefined, { onError: handleCloseError }),
   })
 
   const handleReopen = () => modals.openConfirmModal({
@@ -450,6 +572,37 @@ export default function MonthOverview() {
         </Stack>
 
         <Stack gap="xs">
+          <Text fw={600} size="sm">{t('month.savingsWithdrawals')}</Text>
+          <MobileList>
+            {savingsWithdrawals.map(w => (
+              <MobileListRow
+                key={`${w.kind}-${w.id}`}
+                title={withdrawalLabel(w)}
+                subtitle={[dayjs(w.entryDate).format('DD-MM-YYYY'), w.description].filter(Boolean).join(' · ')}
+                trailing={<MoneyText cents={w.amountCents} fw={600} />}
+                swipeAction={canDeleteWithdrawal() ? {
+                  label: <IconTrash size={18} />,
+                  destructive: true,
+                  onTrigger: () => handleDeleteWithdrawal(w),
+                } : undefined}
+              />
+            ))}
+            {!isClosed && (
+              <MobileListRow
+                title={t('month.addWithdrawal')}
+                leftSection={<IconPlus size={16} />}
+                onClick={() => setWithdrawalSheetOpen(true)}
+              />
+            )}
+          </MobileList>
+          {savingsWithdrawals.length === 0 && <Text size="sm" c="dimmed" px="xs">{t('month.noWithdrawals')}</Text>}
+          <Group justify="space-between" px="xs">
+            <Text fw={700} size="sm">{t('month.totalWithdrawals')}</Text>
+            <MoneyText cents={withdrawalsTotalCents} fw={700} />
+          </Group>
+        </Stack>
+
+        <Stack gap="xs">
           <Group justify="space-between">
             <Text fw={600} size="sm">{t('month.splitSection')}</Text>
             <Group gap="xs">
@@ -519,6 +672,30 @@ export default function MonthOverview() {
               </Group>
             </>
           )}
+        </BottomSheet>
+
+        <BottomSheet opened={withdrawalSheetOpen} onClose={() => setWithdrawalSheetOpen(false)} title={t('month.addWithdrawal')}>
+          <Select
+            label={t('month.withdrawalSource')}
+            data={withdrawalSourceData}
+            value={effectiveWdSource}
+            onChange={setWdSource}
+            allowDeselect={false}
+          />
+          {selectedWdSource?.kind === 'kid' && (
+            <SegmentedControl
+              value={wdOwner}
+              onChange={(v) => setWdOwner(v as 'ours' | 'theirs')}
+              data={[
+                { label: t('kids.ours'), value: 'ours' },
+                { label: t('kids.theirs'), value: 'theirs' },
+              ]}
+            />
+          )}
+          <DateInput label={t('common.date')} value={withdrawalDate} onChange={setWdDate} valueFormat="DD-MM-YYYY" />
+          <TextInput label={t('pots.description')} value={wdDescription} onChange={(e) => setWdDescription(e.target.value)} />
+          <NumberInput label={t('common.amount')} value={wdAmount} onChange={setWdAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" />
+          <Button disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('common.add')}</Button>
         </BottomSheet>
 
         <BottomSheet opened={budgetSheetOpen} onClose={() => setBudgetSheetOpen(false)} title={t('month.addCategory')}>
@@ -886,6 +1063,71 @@ export default function MonthOverview() {
           </Table.Tfoot>
         </Table>
         </Table.ScrollContainer>
+      </Paper>
+
+      {/* Savings withdrawals */}
+      <Paper shadow="xs" p="md" withBorder>
+        <Title order={4} mb="sm">{t('month.savingsWithdrawals')}</Title>
+        {savingsWithdrawals.length === 0 ? (
+          <Text size="sm" c="dimmed">{t('month.noWithdrawals')}</Text>
+        ) : (
+          <Table.ScrollContainer minWidth={420}>
+          <Table>
+            <Table.Tbody>
+              {savingsWithdrawals.map(w => (
+                <Table.Tr key={`${w.kind}-${w.id}`}>
+                  <Table.Td><Text size="sm">{dayjs(w.entryDate).format('DD-MM-YYYY')}</Text></Table.Td>
+                  <Table.Td><Text size="sm">{withdrawalLabel(w)}</Text></Table.Td>
+                  <Table.Td><Text size="sm" c="dimmed">{w.description}</Text></Table.Td>
+                  <Table.Td ta="right"><MoneyText cents={w.amountCents} /></Table.Td>
+                  {!isClosed && (
+                    <Table.Td w={40}>
+                      {canDeleteWithdrawal() && (
+                        <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => handleDeleteWithdrawal(w)}><IconTrash size={14} /></ActionIcon>
+                      )}
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+            <Table.Tfoot>
+              <Table.Tr fw={700}>
+                <Table.Td colSpan={3}>{t('month.totalWithdrawals')}</Table.Td>
+                <Table.Td ta="right"><MoneyText cents={withdrawalsTotalCents} /></Table.Td>
+                {!isClosed && <Table.Td w={40} />}
+              </Table.Tr>
+            </Table.Tfoot>
+          </Table>
+          </Table.ScrollContainer>
+        )}
+        {!isClosed && (
+          <Group align="flex-end" gap="xs" mt="md" wrap="wrap">
+            <Select
+              size="sm"
+              label={t('month.withdrawalSource')}
+              data={withdrawalSourceData}
+              value={effectiveWdSource}
+              onChange={setWdSource}
+              allowDeselect={false}
+              w={200}
+            />
+            {selectedWdSource?.kind === 'kid' && (
+              <SegmentedControl
+                size="sm"
+                value={wdOwner}
+                onChange={(v) => setWdOwner(v as 'ours' | 'theirs')}
+                data={[
+                  { label: t('kids.ours'), value: 'ours' },
+                  { label: t('kids.theirs'), value: 'theirs' },
+                ]}
+              />
+            )}
+            <DateInput size="sm" label={t('common.date')} value={withdrawalDate} onChange={setWdDate} valueFormat="DD-MM-YYYY" w={140} />
+            <TextInput size="sm" label={t('pots.description')} value={wdDescription} onChange={(e) => setWdDescription(e.target.value)} flex={1} miw={160} />
+            <NumberInput size="sm" label={t('common.amount')} value={wdAmount} onChange={setWdAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" w={140} />
+            <Button size="sm" disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('month.addWithdrawal')}</Button>
+          </Group>
+        )}
       </Paper>
 
       {/* Surplus banner */}

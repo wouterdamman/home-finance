@@ -62,15 +62,16 @@ func pickCurrentPeriod(periods []periodRef, nowYear, nowMonth int) (periodRef, b
 }
 
 type periodTotals struct {
-	Year           int        `json:"year"`
-	Month          int        `json:"month"`
-	Status         string     `json:"status"`
-	ClosedAt       *time.Time `json:"closedAt"`
-	IsCurrentMonth bool       `json:"isCurrentMonth"`
-	IncomeCents    int64      `json:"incomeCents"`
-	ExpenseCents   int64      `json:"expenseCents"`
-	SurplusCents   int64      `json:"surplusCents"`
-	GeneratedAt    string     `json:"generatedAt"`
+	Year             int        `json:"year"`
+	Month            int        `json:"month"`
+	Status           string     `json:"status"`
+	ClosedAt         *time.Time `json:"closedAt"`
+	IsCurrentMonth   bool       `json:"isCurrentMonth"`
+	IncomeCents      int64      `json:"incomeCents"`
+	ExpenseCents     int64      `json:"expenseCents"`
+	WithdrawalsCents int64      `json:"withdrawalsCents"`
+	SurplusCents     int64      `json:"surplusCents"`
+	GeneratedAt      string     `json:"generatedAt"`
 }
 
 // queryPeriodTotals returns nil when the period does not exist.
@@ -79,9 +80,10 @@ func (s *Server) queryPeriodTotals(ctx context.Context, year, month int, now tim
 	err := s.pool.QueryRow(ctx, `
 		SELECT p.status, p.closed_at,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
-		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id)
+		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
+		  `+domain.BookedWithdrawalsForPeriodSQL("p.id")+`
 		FROM periods p WHERE p.year=$1 AND p.month=$2`, year, month).
-		Scan(&pt.Status, &pt.ClosedAt, &pt.IncomeCents, &pt.ExpenseCents)
+		Scan(&pt.Status, &pt.ClosedAt, &pt.IncomeCents, &pt.ExpenseCents, &pt.WithdrawalsCents)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -94,7 +96,7 @@ func (s *Server) queryPeriodTotals(ctx context.Context, year, month int, now tim
 	}
 	n := now.In(amsterdam())
 	pt.IsCurrentMonth = year == n.Year() && month == int(n.Month())
-	pt.SurplusCents = pt.IncomeCents - pt.ExpenseCents
+	pt.SurplusCents = domain.ComputeSurplus(pt.IncomeCents, pt.ExpenseCents, pt.WithdrawalsCents)
 	pt.GeneratedAt = now.UTC().Format(time.RFC3339)
 	return &pt, nil
 }

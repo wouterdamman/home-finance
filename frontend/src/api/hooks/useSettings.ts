@@ -28,6 +28,7 @@ export interface Category {
   archivedAt?: string
   parentId?: number
   autofillActual?: boolean
+  savingsPotId?: number | null
 }
 
 export interface CategoryAlias {
@@ -67,7 +68,7 @@ export function useCategories() {
 export function useCreateCategory() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; sortOrder: number; parentId?: number | null; autofillActual?: boolean }) =>
+    mutationFn: (body: { name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; sortOrder: number; parentId?: number | null; autofillActual?: boolean; savingsPotId?: number | null }) =>
       api.post('/api/categories', body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); showSaved() },
   })
@@ -76,7 +77,8 @@ export function useCreateCategory() {
 export function useUpdateCategory() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number | null; autofillActual?: boolean }) =>
+    // PUT replaces the whole row, so savingsPotId must always be sent.
+    mutationFn: ({ id, ...body }: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number | null; autofillActual?: boolean; savingsPotId: number | null }) =>
       api.put(`/api/categories/${id}`, body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
   })
@@ -199,41 +201,43 @@ export function usePotLedger(potId: number | undefined) {
   })
 }
 
+// A booked withdrawal changes its month's surplus, so these also refresh the
+// period overview and the aggregates, not just the pot's own ledger. Ledger
+// keys are prefix-invalidated because update/delete don't know the pot id
+// (a withdrawal row is deleted from MonthOverview, not from its pot page).
+function invalidatePotEntryDependents(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['pot-ledger'] })
+  qc.invalidateQueries({ queryKey: ['pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['trends-pot-balances'] })
+  qc.invalidateQueries({ queryKey: ['year-summary'] })
+  qc.invalidateQueries({ queryKey: ['period'] })
+  qc.invalidateQueries({ queryKey: ['periods'] })
+  invalidatePeriodAggregates(qc)
+}
+
 export function useCreatePotEntry(potId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { entryType: string; amountCents: number; description: string; entryDate?: string }) =>
+    mutationFn: (body: { entryType: string; amountCents: number; description: string; entryDate?: string; periodId?: number }) =>
       api.post(`/api/pots/${potId}/entries`, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
-export function useUpdatePotEntry(potId: number) {
+export function useUpdatePotEntry() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, amountCents }: { id: number; amountCents: number }) =>
       api.patch(`/api/pot-entries/${id}`, { amountCents }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
-export function useDeletePotEntry(potId: number) {
+export function useDeletePotEntry() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/api/pot-entries/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pot-ledger', potId] })
-      qc.invalidateQueries({ queryKey: ['pot-balances'] })
-      qc.invalidateQueries({ queryKey: ['year-summary'] })
-    },
+    onSuccess: () => invalidatePotEntryDependents(qc),
   })
 }
 
@@ -280,15 +284,20 @@ export function useKidLedger(kidId: number | undefined) {
   })
 }
 
+// A kid withdrawal can be booked into a month, so it changes that month's
+// surplus and every aggregate, just like a pot entry does.
+function invalidateKidEntryDependents(qc: ReturnType<typeof useQueryClient>, kidId?: number) {
+  qc.invalidateQueries({ queryKey: kidId == null ? ['kid-ledger'] : ['kid-ledger', kidId] })
+  qc.invalidateQueries({ queryKey: ['kid-balances'] })
+  invalidatePotEntryDependents(qc)
+}
+
 export function useCreateKidLedgerEntry(kidId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { owner: 'ours' | 'theirs'; entryType: string; amountCents: number; description: string; entryDate?: string }) =>
+    mutationFn: (body: { owner: 'ours' | 'theirs'; entryType: string; amountCents: number; description: string; entryDate?: string; periodId?: number }) =>
       api.post(`/api/kids/${kidId}/entries`, body),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }
 
@@ -297,20 +306,16 @@ export function useUpdateKidLedgerEntry(kidId: number) {
   return useMutation({
     mutationFn: ({ id, owner, amountCents }: { id: number; owner: 'ours' | 'theirs'; amountCents: number }) =>
       api.patch(`/api/kid-entries/${id}`, { owner, amountCents }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }
 
-export function useDeleteKidLedgerEntry(kidId: number) {
+// kidId is optional: the month overview deletes a booked kid withdrawal without
+// knowing which kid page is cached, so it refreshes every kid ledger.
+export function useDeleteKidLedgerEntry(kidId?: number) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => api.delete(`/api/kid-entries/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kid-ledger', kidId] })
-      qc.invalidateQueries({ queryKey: ['kid-balances'] })
-    },
+    onSuccess: () => invalidateKidEntryDependents(qc, kidId),
   })
 }

@@ -42,12 +42,15 @@ function PotTargetsWidget() {
 
     // "Months with data" = months this pot actually has an inflow entry
     // for, newest first, so a pot created partway through the year doesn't
-    // average in months before it existed.
+    // average in months before it existed. Interest is left out: a yearly
+    // interest payment would inflate the monthly saving pace, and a month
+    // with only interest is not a month of saving.
     const recentInflows = [...sortedEntries]
       .reverse()
-      .filter((e) => key in e.inflow)
+      .map((e) => ({ e, saved: (e.inflow[key] ?? 0) - (e.interest?.[key] ?? 0) }))
+      .filter(({ e, saved }) => key in e.inflow && (saved !== 0 || !(key in (e.interest ?? {}))))
       .slice(0, PROJECTION_MONTHS)
-      .map((e) => e.inflow[key])
+      .map(({ saved }) => saved)
     const avgInflowCents = recentInflows.length > 0
       ? recentInflows.reduce((sum, v) => sum + v, 0) / recentInflows.length
       : 0

@@ -160,13 +160,27 @@ func (s *Server) handleGetKidLedger(w http.ResponseWriter, r *http.Request) {
 		RunningTheirsCents int64  `json:"runningTheirsCents"`
 		Description        string `json:"description"`
 		EntryDate          string `json:"entryDate"`
+		// BookedPeriod is the month a kid withdrawal is booked into; null for every
+		// other entry (only withdrawals carry a period_id).
+		BookedPeriod *bookedPeriodRef `json:"bookedPeriod"`
+		// TransactionID is set on a deposit booked from a paid transaction; such
+		// rows cannot be edited here, and Link points at that transaction's month and tab.
+		TransactionID *int64      `json:"transactionId"`
+		Link          *ledgerLink `json:"link"`
 	}
 	rows, err := s.pool.Query(r.Context(), `
-		SELECT id, kid_id, owner, entry_type, amount_cents,
-		  SUM(amount_cents) FILTER (WHERE owner = 'ours') OVER (ORDER BY entry_date, id ROWS UNBOUNDED PRECEDING) AS running_ours,
-		  SUM(amount_cents) FILTER (WHERE owner = 'theirs') OVER (ORDER BY entry_date, id ROWS UNBOUNDED PRECEDING) AS running_theirs,
-		  description, entry_date
-		FROM kid_savings_ledger WHERE kid_id=$1 ORDER BY entry_date, id`, kidID)
+		SELECT l.id, l.kid_id, l.owner, l.entry_type, l.amount_cents,
+		  SUM(l.amount_cents) FILTER (WHERE l.owner = 'ours') OVER (ORDER BY l.entry_date, l.id ROWS UNBOUNDED PRECEDING) AS running_ours,
+		  SUM(l.amount_cents) FILTER (WHERE l.owner = 'theirs') OVER (ORDER BY l.entry_date, l.id ROWS UNBOUNDED PRECEDING) AS running_theirs,
+		  l.description, l.entry_date,
+		  bp.id, bp.year, bp.month, bp.status,
+		  l.transaction_id, lp.year, lp.month, COALESCE(lc.parent_id, lc.id)
+		FROM kid_savings_ledger l
+		LEFT JOIN periods bp ON bp.id = l.period_id
+		LEFT JOIN transactions lt ON lt.id = l.transaction_id
+		LEFT JOIN periods lp ON lp.id = lt.period_id
+		LEFT JOIN categories lc ON lc.id = lt.category_id
+		WHERE l.kid_id=$1 ORDER BY l.entry_date, l.id`, kidID)
 	if err != nil {
 		dbError(w, "getKidLedger", err)
 		return
@@ -177,9 +191,20 @@ func (s *Server) handleGetKidLedger(w http.ResponseWriter, r *http.Request) {
 		var ro row
 		var ed time.Time
 		var runOurs, runTheirs *int64
-		if err := rows.Scan(&ro.ID, &ro.KidID, &ro.Owner, &ro.EntryType, &ro.AmountCents, &runOurs, &runTheirs, &ro.Description, &ed); err != nil {
+		var bpID *int64
+		var bpYear, bpMonth *int
+		var bpStatus *string
+		var linkYear, linkMonth *int
+		var linkCategory *int64
+		if err := rows.Scan(&ro.ID, &ro.KidID, &ro.Owner, &ro.EntryType, &ro.AmountCents, &runOurs, &runTheirs, &ro.Description, &ed,
+			&bpID, &bpYear, &bpMonth, &bpStatus,
+			&ro.TransactionID, &linkYear, &linkMonth, &linkCategory); err != nil {
 			dbError(w, "getKidLedger.scan", err)
 			return
+		}
+		ro.Link = newLedgerLink(linkYear, linkMonth, linkCategory)
+		if bpID != nil {
+			ro.BookedPeriod = &bookedPeriodRef{ID: *bpID, Year: *bpYear, Month: *bpMonth, Status: *bpStatus}
 		}
 		if runOurs != nil {
 			ro.RunningOursCents = *runOurs
@@ -209,6 +234,7 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		EntryDate   *string `json:"entryDate"`
+		PeriodID    *int64  `json:"periodId"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -221,7 +247,12 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	switch body.EntryType {
-	case "opening_balance", "deposit", "withdrawal", "adjustment":
+	case "deposit":
+		// Deposits reach a kid account only through a month: a transaction with
+		// a kid destination owns its deposit row (see ledger.SyncTransactionLedger).
+		Error(w, http.StatusBadRequest, "deposit_via_month", "Kid deposits are entered as transactions in the month")
+		return
+	case "opening_balance", "withdrawal", "interest", "adjustment":
 	default:
 		Error(w, http.StatusBadRequest, "bad_request", "invalid entry_type")
 		return
@@ -229,30 +260,91 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	if body.EntryType == "withdrawal" && body.AmountCents > 0 {
 		body.AmountCents = -body.AmountCents
 	}
+	if body.EntryType == "interest" && body.AmountCents <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
+	}
 	if err := validateSignedAmountCents(body.AmountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	// Kid ledger entries carry their own entry_date and have no period
-	// linkage, so the locked-year guard has to be applied against that date.
+	// Kid ledger entries carry their own entry_date, so the locked-year guard
+	// has to be applied against that date.
 	year, ok := entryYear(body.EntryDate)
 	if !ok {
 		Error(w, http.StatusBadRequest, "bad_request", "entryDate must be YYYY-MM-DD")
 		return
 	}
-	if !isYearWritable(r.Context(), s.pool, w, year) {
+	if body.PeriodID != nil && body.EntryType != "withdrawal" {
+		Error(w, http.StatusBadRequest, "bad_request", "periodId is only allowed for withdrawals")
 		return
+	}
+	if body.PeriodID == nil && !isYearWritable(r.Context(), s.pool, w, year) {
+		return
+	}
+	// A period-booked withdrawal holds the period lock, and an opening balance
+	// locks the kid row, so neither can interleave with a concurrent write.
+	var tx pgx.Tx
+	if body.PeriodID != nil || body.EntryType == "opening_balance" {
+		if tx, ok = s.beginLockedWrite(w, r, "createKidLedgerEntry", body.PeriodID, year); !ok {
+			return
+		}
+		defer tx.Rollback(r.Context())
+	}
+	var q querier = s.pool
+	if tx != nil {
+		q = tx
+	}
+	if body.PeriodID != nil {
+		var archived bool
+		if err := q.QueryRow(r.Context(), `SELECT archived_at IS NOT NULL FROM kids WHERE id=$1`, kidID).Scan(&archived); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				Error(w, http.StatusNotFound, "not_found", "kid not found")
+				return
+			}
+			dbError(w, "createKidLedgerEntry kid", err)
+			return
+		}
+		if archived {
+			Error(w, http.StatusConflict, "invalid_kid", "savings withdrawals need an active kid")
+			return
+		}
+	}
+	if body.EntryType == "opening_balance" {
+		if err := q.QueryRow(r.Context(), `SELECT 1 FROM kids WHERE id=$1 FOR UPDATE`, kidID).Scan(new(int)); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				Error(w, http.StatusNotFound, "not_found", "kid not found")
+				return
+			}
+			dbError(w, "createKidLedgerEntry lock", err)
+			return
+		}
+		var hasRows bool
+		if err := q.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM kid_savings_ledger WHERE kid_id=$1 AND owner=$2)`, kidID, body.Owner).Scan(&hasRows); err != nil {
+			dbError(w, "createKidLedgerEntry openingBalance", err)
+			return
+		}
+		if hasRows {
+			Error(w, http.StatusConflict, "opening_balance_exists", "an opening balance can only be entered while this owner's sub-account has no savings entries")
+			return
+		}
 	}
 	var id int64
 	var storedDate time.Time
-	if err := s.pool.QueryRow(r.Context(),
-		`INSERT INTO kid_savings_ledger (kid_id,owner,entry_type,amount_cents,description,entry_date) VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE)) RETURNING id, entry_date`,
-		kidID, body.Owner, body.EntryType, body.AmountCents, body.Description, body.EntryDate).Scan(&id, &storedDate); err != nil {
+	if err := q.QueryRow(r.Context(),
+		`INSERT INTO kid_savings_ledger (kid_id,owner,entry_type,amount_cents,description,entry_date,period_id) VALUES ($1,$2,$3,$4,$5,COALESCE($6,CURRENT_DATE),$7) RETURNING id, entry_date`,
+		kidID, body.Owner, body.EntryType, body.AmountCents, body.Description, body.EntryDate, body.PeriodID).Scan(&id, &storedDate); err != nil {
 		mapDBError(w, "createKidLedgerEntry", err)
 		return
 	}
+	if tx != nil {
+		if err := tx.Commit(r.Context()); err != nil {
+			dbError(w, "createKidLedgerEntry commit", err)
+			return
+		}
+	}
 	s.auditLog(r.Context(), "kid.entry", "kid", kidID, map[string]any{"owner": body.Owner, "entryType": body.EntryType, "amountCents": body.AmountCents, "description": body.Description})
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "kidId": kidID, "owner": body.Owner, "entryType": body.EntryType, "amountCents": body.AmountCents, "description": body.Description, "entryDate": storedDate.Format("2006-01-02")})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "kidId": kidID, "owner": body.Owner, "entryType": body.EntryType, "amountCents": body.AmountCents, "description": body.Description, "entryDate": storedDate.Format("2006-01-02"), "periodId": body.PeriodID})
 }
 
 func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Request) {
@@ -272,12 +364,20 @@ func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	var kidID int64
 	var entryType string
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_type, entry_date FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryType, &entryDate); err != nil {
+	var transactionID, periodID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_type, entry_date, transaction_id, period_id FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryType, &entryDate, &transactionID, &periodID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
 		}
 		dbError(w, "updateKidLedgerEntry.lookup", err)
+		return
+	}
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; edit the transaction instead")
+		return
+	}
+	if periodID != nil && !isPeriodWritable(r.Context(), s.pool, w, *periodID) {
 		return
 	}
 	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
@@ -292,6 +392,10 @@ func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	amount := body.AmountCents
 	if entryType == "withdrawal" && amount > 0 {
 		amount = -amount
+	}
+	if entryType == "interest" && amount <= 0 {
+		Error(w, http.StatusBadRequest, "bad_request", "interest must be a positive amount")
+		return
 	}
 	if err := validateSignedAmountCents(amount); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -310,6 +414,55 @@ func (s *Server) handleUpdateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	JSON(w, http.StatusOK, map[string]any{"id": id, "kidId": kidID, "owner": body.Owner, "entryType": entryType, "amountCents": amount})
 }
 
+// insertKidWithdrawal books a kid withdrawal into a month (POST
+// /api/periods/{id}/savings-withdrawals). Its amount counts toward that month's
+// surplus, like a pot withdrawal. The kid must exist and not be archived.
+func (s *Server) insertKidWithdrawal(w http.ResponseWriter, r *http.Request, kidID int64, owner string, amountCents int64, description, entryDate string, periodID int64) {
+	ctx := r.Context()
+	amount := -amountCents
+	if err := validateSignedAmountCents(amount); err != nil {
+		Error(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	year, ok := entryYear(&entryDate)
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "entryDate must be YYYY-MM-DD")
+		return
+	}
+	var archived bool
+	if err := s.pool.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM kids WHERE id=$1`, kidID).Scan(&archived); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusNotFound, "not_found", "kid not found")
+			return
+		}
+		dbError(w, "insertKidWithdrawal kid", err)
+		return
+	}
+	if archived {
+		Error(w, http.StatusConflict, "invalid_kid", "savings withdrawals need an active kid")
+		return
+	}
+	tx, ok := s.beginLockedWrite(w, r, "insertKidWithdrawal", &periodID, year)
+	if !ok {
+		return
+	}
+	defer tx.Rollback(ctx)
+	var id int64
+	var storedDate time.Time
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO kid_savings_ledger (kid_id,owner,entry_type,amount_cents,description,entry_date,period_id) VALUES ($1,$2,'withdrawal',$3,$4,$5,$6) RETURNING id, entry_date`,
+		kidID, owner, amount, description, entryDate, periodID).Scan(&id, &storedDate); err != nil {
+		mapDBError(w, "insertKidWithdrawal", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		dbError(w, "insertKidWithdrawal commit", err)
+		return
+	}
+	s.auditLog(ctx, "kid.entry", "kid", kidID, map[string]any{"owner": owner, "entryType": "withdrawal", "amountCents": amount, "description": description, "periodId": periodID})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "kidId": kidID, "owner": owner, "entryType": "withdrawal", "amountCents": amount, "description": description, "entryDate": storedDate.Format("2006-01-02"), "periodId": periodID})
+}
+
 func (s *Server) handleDeleteKidLedgerEntry(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt64(r, "id")
 	if !ok {
@@ -318,7 +471,8 @@ func (s *Server) handleDeleteKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	}
 	var kidID int64
 	var entryDate time.Time
-	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_date FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryDate); err != nil {
+	var transactionID, periodID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT kid_id, entry_date, transaction_id, period_id FROM kid_savings_ledger WHERE id=$1`, id).Scan(&kidID, &entryDate, &transactionID, &periodID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "not_found", "entry not found")
 			return
@@ -326,10 +480,24 @@ func (s *Server) handleDeleteKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 		dbError(w, "deleteKidLedgerEntry.lookup", err)
 		return
 	}
-	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
+	if transactionID != nil {
+		Error(w, http.StatusConflict, "linked_to_transaction", "this deposit comes from a transaction; delete the transaction or mark it expected instead")
 		return
 	}
-	tag, err := s.pool.Exec(r.Context(), `DELETE FROM kid_savings_ledger WHERE id=$1`, id)
+	var tx pgx.Tx
+	if periodID != nil {
+		if tx, ok = s.beginLockedWrite(w, r, "deleteKidLedgerEntry", periodID, entryDate.Year()); !ok {
+			return
+		}
+		defer tx.Rollback(r.Context())
+	} else if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
+		return
+	}
+	var q querier = s.pool
+	if tx != nil {
+		q = tx
+	}
+	tag, err := q.Exec(r.Context(), `DELETE FROM kid_savings_ledger WHERE id=$1`, id)
 	if err != nil {
 		dbError(w, "deleteKidLedgerEntry", err)
 		return
@@ -337,6 +505,12 @@ func (s *Server) handleDeleteKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	if tag.RowsAffected() == 0 {
 		Error(w, http.StatusNotFound, "not_found", "entry not found")
 		return
+	}
+	if tx != nil {
+		if err := tx.Commit(r.Context()); err != nil {
+			dbError(w, "deleteKidLedgerEntry commit", err)
+			return
+		}
 	}
 	s.auditLog(r.Context(), "kid.entry.delete", "kid", kidID, map[string]any{"entryId": id})
 	w.WriteHeader(http.StatusNoContent)

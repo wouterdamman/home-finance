@@ -544,7 +544,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period already closed, year locked, next period already closed, the next year is locked, or the surplus has no pot splits / splits that do not total 100%.
+          description: Period already closed, year locked, next period already closed, the next year is locked, the surplus has no pot splits / splits that do not total 100%, or expected transactions remain (code `expected_transactions`, with `error.details.items` listing them).
           content:
             application/json:
               schema:
@@ -932,7 +932,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed, year locked, or the line has a non-zero amount or transactions.
+          description: Period closed, year locked, or the line has a non-zero amount or transactions. Turning off tracking while the line has expected transactions returns `expected_transactions_present`.
           content:
             application/json:
               schema:
@@ -970,7 +970,7 @@ paths:
     post:
       operationId: createTransaction
       tags: [Transactions]
-      summary: Adds a transaction to a period. Fails if the period is closed or its year is locked.
+      summary: Adds a transaction to a period (status defaults to paid). Fails if the period is closed or its year is locked. A destination must be a usable pot or kid (`invalid_destination`, 400).
       parameters:
         - $ref: "#/components/parameters/PeriodId"
       requestBody:
@@ -1017,7 +1017,7 @@ paths:
     put:
       operationId: updateTransaction
       tags: [Transactions]
-      summary: Updates a transaction's amount/description/date.
+      summary: Updates a transaction's amount/description/date. Only allowed while its status is expected.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -1042,7 +1042,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed or year locked.
+          description: Period closed, year locked, or the transaction is already paid (`transaction_paid`).
           content:
             application/json:
               schema:
@@ -1156,7 +1156,7 @@ paths:
     put:
       operationId: updateIncomeTransaction
       tags: [Transactions]
-      summary: Updates an income transaction's amount/description/date.
+      summary: Updates an income transaction's amount/description/date. Only allowed while its status is expected.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -1181,7 +1181,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: Period closed or year locked.
+          description: Period closed, year locked, or the income transaction is already received (`transaction_paid`).
           content:
             application/json:
               schema:
@@ -1209,6 +1209,154 @@ paths:
                 $ref: "#/components/schemas/Error"
         "409":
           description: Period closed or year locked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/transactions/{id}/mark-paid:
+    post:
+      operationId: markTransactionPaid
+      tags: [Transactions]
+      summary: Settles an expected transaction as paid, setting its date and optionally its amount. Locks the row against PUT until marked expected again. A destination books its deposit into the pot or kid ledger here.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkSettledRequest"
+      responses:
+        "200":
+          description: Transaction marked paid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          description: Invalid id, body, date, or amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already paid (`already_paid`). `destination_invalid` when the linked pot or kid can no longer take the deposit (archived, or a carryover pot); the transaction stays expected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/transactions/{id}/mark-expected:
+    post:
+      operationId: markTransactionExpected
+      tags: [Transactions]
+      summary: Moves a paid transaction back to expected so it can be edited again. Only while the period is open and the year unlocked.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "200":
+          description: Transaction marked expected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already expected (`already_expected`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/income-transactions/{id}/mark-received:
+    post:
+      operationId: markIncomeTransactionReceived
+      tags: [Transactions]
+      summary: Settles an expected income transaction as received, setting its date and optionally its amount.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MarkSettledRequest"
+      responses:
+        "200":
+          description: Income transaction marked received.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeTransaction"
+        "400":
+          description: Invalid id, body, date, or amount.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Income transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already received (`already_received`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/income-transactions/{id}/mark-expected:
+    post:
+      operationId: markIncomeTransactionExpected
+      tags: [Transactions]
+      summary: Moves a received income transaction back to expected. Only while the period is open and the year unlocked.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "200":
+          description: Income transaction marked expected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncomeTransaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Income transaction not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Period closed, year locked, or already expected (`already_expected`).
           content:
             application/json:
               schema:
@@ -1519,6 +1667,47 @@ paths:
           $ref: "#/components/responses/ServerError"
 
   /api/category-description-presets/{id}:
+    put:
+      operationId: updateCategoryDescriptionPreset
+      tags: [Categories]
+      summary: Replaces a category description preset's text, sort order and target. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCategoryDescriptionPresetRequest"
+      responses:
+        "200":
+          description: Preset updated, with its target.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DescriptionPreset"
+        "400":
+          description: Invalid id or body, or an invalid target (`invalid_destination`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Preset not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Another preset of this category already has that description (`conflict`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
     delete:
       operationId: deleteCategoryDescriptionPreset
       tags: [Categories]
@@ -2101,7 +2290,7 @@ paths:
     post:
       operationId: createPotEntry
       tags: [Pots]
-      summary: Adds a manual ledger entry (withdrawal/deposit/adjustment/opening_balance) to a pot. Withdrawal amounts are coerced negative. The response carries the resolved entryDate - today's date when the request omitted it.
+      summary: Adds a manual ledger entry (withdrawal/interest/adjustment/opening_balance) to a pot. Manual deposits are refused (400 deposit_via_month): pot deposits are entered as transactions in the month. Withdrawal amounts are coerced negative. Interest must be positive and cannot be booked into a period. An opening_balance can only be created while the pot has no ledger rows (409 opening_balance_exists). The response carries the resolved entryDate - today's date when the request omitted it.
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -2118,7 +2307,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PotEntryCreated"
         "400":
-          description: Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD.
+          description: "Invalid id, entryType, amount out of range, or entryDate not YYYY-MM-DD. `deposit_via_month` for entryType=deposit. An interest amount must be positive; periodId is only allowed for withdrawals."
           content:
             application/json:
               schema:
@@ -2130,13 +2319,58 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked."
+          description: "`year_locked`: the entry's calendar year is locked. `period_closed` or `invalid_pot`: with periodId, the period is closed, or the pot is the carryover pot or archived. `opening_balance_exists`: an opening balance was requested but the pot already has ledger rows."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "413":
           $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          description: Server/DB error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/periods/{id}/savings-withdrawals:
+    post:
+      operationId: createSavingsWithdrawal
+      tags: [Periods]
+      summary: Books a savings withdrawal into a period, from a pot (potId) or a kid account (kidId + owner). The amount is stored as a negative withdrawal in the pot or kid ledger, linked to the period, and counts toward that month's surplus. Not admin-only, like pot entries.
+      parameters:
+        - $ref: "#/components/parameters/PeriodId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSavingsWithdrawalRequest"
+      responses:
+        "201":
+          description: Withdrawal booked; same shape as POST /api/pots/{id}/entries with periodId set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PotEntryCreated"
+        "400":
+          description: Invalid id, neither or both of potId and kidId, owner missing for a kid, amountCents not positive, or entryDate missing or not YYYY-MM-DD.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Period, pot or kid not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`period_closed`: the period is closed. `year_locked`: the period's year or the entry's year is locked. `invalid_pot`: the pot is the carryover pot or is archived."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Server/DB error.
           content:
@@ -2880,7 +3114,7 @@ paths:
     post:
       operationId: createKidLedgerEntry
       tags: [Kids]
-      summary: Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. The response carries the resolved entryDate - today's date when the request omitted it.
+      summary: "Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. Manual deposits are refused (400 deposit_via_month): kid deposits are entered as transactions in the month. A withdrawal may carry periodId to book it into that month. The response carries the resolved entryDate - today's date when the request omitted it. Interest must be positive. An opening_balance can only be created while the owner's sub-account (ours or theirs) has no savings ledger rows (409 opening_balance_exists); each owner gets its own opening balance."
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -2897,7 +3131,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/KidEntryCreated"
         "400":
-          description: Invalid id, owner, entryType, amount out of range, or entryDate not YYYY-MM-DD.
+          description: "Invalid id, owner, entryType, amount out of range, or entryDate not YYYY-MM-DD. `deposit_via_month` for entryType=deposit; `bad_request` for periodId on a non-withdrawal or a non-positive interest amount."
           content:
             application/json:
               schema:
@@ -2909,7 +3143,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked."
+          description: "`year_locked`: the entry's calendar year is locked. `opening_balance_exists`: an opening balance was requested but that owner's sub-account already has savings ledger rows."
           content:
             application/json:
               schema:
@@ -3181,7 +3415,7 @@ paths:
         share one meaningless import entry_date, so entry_date alone is not a valid time axis.
         balances is the cumulative signed closing balance per pot at the end of each month
         (months with no ledger activity for a pot carry its previous balance forward, starting
-        once that pot has had its first ledger row). inflow sums entry_type allocation+deposit;
+        once that pot has had its first ledger row). inflow sums entry_type allocation+deposit+interest;
         outflow sums withdrawal+carryover_out. An adjustment can go either way, so it is
         classified by its own sign: positive corrections count as inflow, negative ones as
         outflow. Both maps therefore always carry their natural sign - inflow non-negative,
@@ -3344,6 +3578,13 @@ paths:
           description: Comma-separated month numbers (1-12). Omitted or empty means all twelve.
           schema:
             type: string
+        - name: lang
+          in: query
+          description: Language of the sheet titles, column headers, status/owner cells, month names and sheet names. "nl" for Dutch; any other value, or omitted, gives English. The importer reads both languages back.
+          schema:
+            type: string
+            enum: [en, nl]
+            default: en
       responses:
         "200":
           description: Workbook, sent as an attachment named home-finance-{year}.xlsx.
@@ -3610,15 +3851,19 @@ components:
           type: integer
           format: int64
           description: Adjustments, signed, in cents.
+        interestCents:
+          type: integer
+          format: int64
+          description: Bank interest (positive), in cents. Counts as inflow.
         netCents:
           type: integer
           format: int64
-          description: allocations + deposits - withdrawals - carryoverOut + adjustments, in cents.
-      required: [allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, netCents]
+          description: allocations + deposits + interest - withdrawals - carryoverOut + adjustments, in cents.
+      required: [allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, interestCents, netCents]
 
     PotFlows:
       type: object
-      description: "Lifetime flows. Invariant: openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents."
+      description: "Lifetime flows. Invariant: openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents."
       properties:
         openingBalanceCents:
           type: integer
@@ -3644,11 +3889,15 @@ components:
           type: integer
           format: int64
           description: Adjustments, signed, in cents.
+        interestCents:
+          type: integer
+          format: int64
+          description: Bank interest (positive), in cents.
         thisMonth:
           $ref: "#/components/schemas/PotPeriod"
         thisYear:
           $ref: "#/components/schemas/PotPeriod"
-      required: [openingBalanceCents, allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, thisMonth, thisYear]
+      required: [openingBalanceCents, allocationsCents, depositsCents, withdrawalsCents, carryoverOutCents, adjustmentsCents, interestCents, thisMonth, thisYear]
 
     PotTarget:
       type: object
@@ -3685,7 +3934,7 @@ components:
           description: 0 when reached; otherwise ceil(remaining / max(monthsLeft, 1)) in cents. Null without a target date.
       required: [targetCents, targetDate, remainingCents, progressPercent, reached, monthsLeft, neededPerMonthCents]
 
-    PotSplit:
+    PotSplitShare:
       type: object
       description: "The pot's share of the monthly surplus. Reference period: the latest open period if the pot has a split row there; otherwise the latest period (any status) in which the pot has a split row. Present only when the pot has a split row in some period."
       properties:
@@ -3710,7 +3959,7 @@ components:
           format: date
         type:
           type: string
-          enum: [allocation, carryover_out, withdrawal, deposit, adjustment, opening_balance]
+          enum: [allocation, carryover_out, withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -3746,10 +3995,14 @@ components:
           type: integer
           format: int64
           description: Effective expenses in cents. Tracked budget lines count as the sum of their transactions, child categories rolled up into the parent.
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
-          description: incomeCents minus expenseCents. Negative when overspent.
+          description: incomeCents minus expenseCents plus withdrawalsCents. Negative when overspent.
         generatedAt:
           type: string
           format: date-time
@@ -3779,10 +4032,14 @@ components:
           type: integer
           format: int64
           description: Effective expenses in cents over all periods of the year.
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
-          description: incomeCents minus expenseCents. Negative when overspent.
+          description: incomeCents minus expenseCents plus withdrawalsCents. Negative when overspent.
         averageMonthlySurplusCents:
           type: integer
           format: int64
@@ -3825,7 +4082,7 @@ components:
           description: Null when the pot has no target.
         split:
           allOf:
-            - $ref: "#/components/schemas/PotSplit"
+            - $ref: "#/components/schemas/PotSplitShare"
           nullable: true
           description: Null when the pot has no split row in any period.
         lastEntry:
@@ -3839,7 +4096,7 @@ components:
           description: Response time, RFC 3339 UTC.
       required: [slug, name, kind, balanceCents, flows, target, split, lastEntry, generatedAt]
 
-    Period:
+    KidPeriod:
       type: object
       description: Flows within one calendar month or year in Europe/Amsterdam, matched on the ledger entry date. Opening balances are excluded.
       properties:
@@ -3855,15 +4112,19 @@ components:
           type: integer
           format: int64
           description: Sum of adjustments in the period (signed).
+        interestCents:
+          type: integer
+          format: int64
+          description: Sum of interest in the period (positive).
         netCents:
           type: integer
           format: int64
-          description: depositsCents - withdrawalsCents + adjustmentsCents.
-      required: [depositsCents, withdrawalsCents, adjustmentsCents, netCents]
+          description: depositsCents + interestCents - withdrawalsCents + adjustmentsCents.
+      required: [depositsCents, withdrawalsCents, adjustmentsCents, interestCents, netCents]
 
     Flows:
       type: object
-      description: "Ledger flows. Invariant: openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents equals the balance."
+      description: "Ledger flows. Invariant: openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents equals the balance."
       properties:
         openingBalanceCents:
           type: integer
@@ -3881,11 +4142,15 @@ components:
           type: integer
           format: int64
           description: Sum of all adjustments (signed).
+        interestCents:
+          type: integer
+          format: int64
+          description: Sum of all interest (positive).
         thisMonth:
-          $ref: "#/components/schemas/Period"
+          $ref: "#/components/schemas/KidPeriod"
         thisYear:
-          $ref: "#/components/schemas/Period"
-      required: [openingBalanceCents, depositsCents, withdrawalsCents, adjustmentsCents, thisMonth, thisYear]
+          $ref: "#/components/schemas/KidPeriod"
+      required: [openingBalanceCents, depositsCents, withdrawalsCents, adjustmentsCents, interestCents, thisMonth, thisYear]
 
     LastEntry:
       type: object
@@ -3897,7 +4162,7 @@ components:
           description: Entry date, YYYY-MM-DD.
         type:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         owner:
           type: string
           enum: [ours, theirs]
@@ -4004,6 +4269,8 @@ components:
               type: string
             message:
               type: string
+            details:
+              description: Present on a few conflicts, e.g. expected_transactions lists the blocking items.
           required: [code, message]
       required: [error]
 
@@ -4082,6 +4349,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -4136,6 +4407,15 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsTotalCents:
+          type: integer
+          format: int64
+          description: Sum of savingsWithdrawals (pot and kid withdrawals). Surplus = income - expenses + this.
+        savingsWithdrawals:
+          type: array
+          description: Pot and kid withdrawals booked into this period, oldest first. amountCents is positive.
+          items:
+            $ref: "#/components/schemas/SavingsWithdrawal"
         surplusCents:
           type: integer
           format: int64
@@ -4368,6 +4648,18 @@ components:
           type: integer
       required: [amountCents, tracksTransactions]
 
+    MarkSettledRequest:
+      type: object
+      properties:
+        txDate:
+          type: string
+          format: date
+        amountCents:
+          type: [integer, "null"]
+          format: int64
+          description: Optional; keeps the current amount when omitted.
+      required: [txDate]
+
     Transaction:
       type: object
       properties:
@@ -4388,7 +4680,64 @@ components:
         txDate:
           type: [string, "null"]
           format: date
-      required: [id, periodId, categoryId, amountCents, description]
+        status:
+          type: string
+          enum: [expected, paid]
+        destination:
+          description: Where the transaction's money goes (with names). Null when none.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestinationView"
+            - type: "null"
+        linkedEntryId:
+          description: Id of the pot or kid ledger row this paid transaction booked, or null.
+          type: [integer, "null"]
+          format: int64
+      required: [id, periodId, categoryId, amountCents, description, status]
+
+    SavingsDestination:
+      type: object
+      description: Destination for a transaction or a category/preset target. Give exactly one of potId (a normal, unarchived pot) or kidId with owner.
+      properties:
+        potId:
+          type: integer
+          format: int64
+        kidId:
+          type: integer
+          format: int64
+        owner:
+          type: string
+          enum: [ours, theirs]
+
+    SavingsDestinationView:
+      type: object
+      description: A destination with display names, as returned on transactions.
+      properties:
+        potId:
+          type: integer
+          format: int64
+        potName:
+          type: string
+        kidId:
+          type: integer
+          format: int64
+        kidName:
+          type: string
+        owner:
+          type: string
+          enum: [ours, theirs]
+
+    LedgerLink:
+      type: object
+      description: The transaction behind a linked ledger row. Shows in month (year, month) on the category tab categoryId (the parent category for a child).
+      properties:
+        year:
+          type: integer
+        month:
+          type: integer
+        categoryId:
+          type: integer
+          format: int64
+      required: [year, month, categoryId]
 
     CreateTransactionRequest:
       type: object
@@ -4404,6 +4753,15 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        status:
+          type: string
+          enum: [expected, paid]
+          description: Defaults to paid. A paid transaction with a destination requires txDate.
+        destination:
+          description: Where the paid amount is booked. Null when none. Only paid transactions with a destination have a linked ledger row.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [categoryId, amountCents]
 
     UpdateTransactionRequest:
@@ -4417,6 +4775,11 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        destination:
+          description: Omit to keep the current destination; null clears it. Only expected transactions can be edited.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [amountCents]
 
     PotSplit:
@@ -4459,6 +4822,10 @@ components:
     Category:
       type: object
       properties:
+        savingsPotId:
+          description: Pot that this itemized category's paid transactions deposit into by default. Null when none. Only valid on itemized categories.
+          type: [integer, "null"]
+          format: int64
         id:
           type: integer
           format: int64
@@ -4500,6 +4867,10 @@ components:
         parentId:
           type: [integer, "null"]
           format: int64
+        savingsPotId:
+          description: Savings pot for paid transactions in this itemized category. Requires isItemized; a carryover or archived pot is refused (`invalid_savings_pot`). Omitted means null (PUT replaces the whole row).
+          type: [integer, "null"]
+          format: int64
       required: [name]
 
     UpdateCategoryRequest:
@@ -4516,6 +4887,10 @@ components:
           type: boolean
           default: true
         parentId:
+          type: [integer, "null"]
+          format: int64
+        savingsPotId:
+          description: Savings pot for paid transactions in this itemized category. Requires isItemized; a carryover or archived pot is refused (`invalid_savings_pot`). Omitted means null (PUT replaces the whole row).
           type: [integer, "null"]
           format: int64
       required: [name]
@@ -4682,7 +5057,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [allocation, carryover_out, withdrawal, deposit, adjustment, opening_balance]
+          enum: [allocation, carryover_out, withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -4695,14 +5070,99 @@ components:
         entryDate:
           type: [string, "null"]
           format: date
+        transactionId:
+          description: Set on a deposit booked from a paid transaction. Such rows cannot be edited or deleted here.
+          type: [integer, "null"]
+          format: int64
+        link:
+          description: For a transaction-linked deposit, the transaction's month and category tab. Null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/LedgerLink"
+            - type: "null"
+        bookedPeriod:
+          description: For a savings withdrawal booked into a period, that period. Null for every other entry, including allocation and carryover_out rows that also carry a periodId.
+          type: [object, "null"]
+          properties:
+            id:
+              type: integer
+              format: int64
+            year:
+              type: integer
+            month:
+              type: integer
+            status:
+              type: string
+              enum: [open, closed]
+          required: [id, year, month, status]
       required: [id, entryType, amountCents, description]
+
+    SavingsWithdrawal:
+      type: object
+      description: A savings withdrawal booked into a period, from a pot (kind pot) or a kid account (kind kid). The fields of the other kind are null. amountCents is positive (the ledger stores it negative).
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
+          type: string
+          enum: [pot, kid]
+        potId:
+          type: [integer, "null"]
+          format: int64
+        potName:
+          type: [string, "null"]
+        kidId:
+          type: [integer, "null"]
+          format: int64
+        kidName:
+          type: [string, "null"]
+        owner:
+          type: [string, "null"]
+          enum: [ours, theirs, null]
+          description: Kid rows only; whose kid account the money came from.
+        amountCents:
+          type: integer
+          format: int64
+        description:
+          type: string
+        entryDate:
+          type: string
+          format: date
+      required: [id, kind, potId, potName, kidId, kidName, owner, amountCents, description, entryDate]
+
+    CreateSavingsWithdrawalRequest:
+      type: object
+      description: Exactly one of potId (a pot withdrawal) or kidId with owner (a kid withdrawal).
+      properties:
+        potId:
+          type: integer
+          format: int64
+        kidId:
+          type: integer
+          format: int64
+        owner:
+          type: string
+          enum: [ours, theirs]
+          description: Required with kidId; whose kid account the money is taken from.
+        amountCents:
+          type: integer
+          format: int64
+          description: Positive amount to withdraw.
+        description:
+          type: string
+        entryDate:
+          type: string
+          format: date
+          description: Required. The date the money left the pot; the booking month is the period in the path.
+      required: [amountCents, entryDate]
 
     CreatePotEntryRequest:
       type: object
       properties:
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, interest, adjustment, opening_balance]
+          description: deposit is refused (400 deposit_via_month); pot deposits come from transactions in the month.
         amountCents:
           type: integer
           format: int64
@@ -4712,6 +5172,10 @@ components:
         entryDate:
           type: [string, "null"]
           format: date
+        periodId:
+          type: [integer, "null"]
+          format: int64
+          description: Books the entry into this period. Only allowed with entryType=withdrawal; the period must be open and its year unlocked, and the pot must be active and not the carryover pot (`invalid_pot`, 409). A booked withdrawal counts toward that month's surplus.
       required: [entryType, amountCents]
 
     TrendsYearTotal:
@@ -4725,6 +5189,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -4743,6 +5211,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -4859,17 +5331,23 @@ components:
                   format: int64
               inflow:
                 type: object
-                description: Map of pot id to allocation+deposit cents credited this month.
+                description: Map of pot id to allocation+deposit+interest cents credited this month, plus positive adjustments.
                 additionalProperties:
                   type: integer
                   format: int64
               outflow:
                 type: object
-                description: Map of pot id to withdrawal+carryover_out+adjustment cents this month (adjustment keeps its own sign).
+                description: Map of pot id to withdrawal+carryover_out cents this month, plus negative adjustments.
                 additionalProperties:
                   type: integer
                   format: int64
-            required: [year, month, balances, inflow, outflow]
+              interest:
+                type: object
+                description: Map of pot id to interest cents this month. Already included in inflow; reported separately so a savings-pace projection can leave yearly interest out.
+                additionalProperties:
+                  type: integer
+                  format: int64
+            required: [year, month, balances, inflow, outflow, interest]
       required: [pots, entries]
 
     TrendsDescriptionRow:
@@ -4912,6 +5390,10 @@ components:
         yearExpenseTotalCents:
           type: integer
           format: int64
+        yearWithdrawalsTotalCents:
+          type: integer
+          format: int64
+          description: Booked savings withdrawals summed over the year.
         yearSurplusCents:
           type: integer
           format: int64
@@ -4958,6 +5440,10 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalsCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the period (pot ledger withdrawals with the period set). Counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
@@ -5006,7 +5492,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
-      required: [id, periodId, sourceId, amountCents, description]
+        status:
+          type: string
+          enum: [expected, received]
+      required: [id, periodId, sourceId, amountCents, description, status]
 
     CreateIncomeTransactionRequest:
       type: object
@@ -5022,6 +5511,10 @@ components:
         txDate:
           type: [string, "null"]
           format: date
+        status:
+          type: string
+          enum: [expected, received]
+          description: Defaults to received.
       required: [sourceId, amountCents]
 
     UpdateIncomeTransactionRequest:
@@ -5047,6 +5540,11 @@ components:
           type: string
         sortOrder:
           type: integer
+        target:
+          description: Destination a transaction with this description is linked to, or null.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [id, description, sortOrder]
 
     TransactionDescriptionUsage:
@@ -5071,6 +5569,26 @@ components:
           description: Trimmed server-side; must not be empty.
         sortOrder:
           type: integer
+        target:
+          description: Optional destination for transactions with this description (category presets only).
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
+      required: [description]
+
+    UpdateCategoryDescriptionPresetRequest:
+      type: object
+      properties:
+        description:
+          type: string
+          description: Trimmed server-side; must not be empty. 409 if another preset of the category has it.
+        sortOrder:
+          type: integer
+        target:
+          description: Replaces the preset's target; null clears it.
+          oneOf:
+            - $ref: "#/components/schemas/SavingsDestination"
+            - type: "null"
       required: [description]
 
     PotEntryCreated:
@@ -5085,7 +5603,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5095,6 +5613,10 @@ components:
           type: string
           format: date
           description: The date actually stored - the submitted value, or today when it was omitted.
+        periodId:
+          type: [integer, "null"]
+          format: int64
+          description: The period a withdrawal was booked into, else null.
       required: [id, potId, entryType, amountCents, description, entryDate]
 
     PotEntryUpdated:
@@ -5109,7 +5631,7 @@ components:
           format: int64
         entryType:
           type: string
-          enum: [withdrawal, deposit, adjustment, opening_balance]
+          enum: [withdrawal, deposit, interest, adjustment, opening_balance]
         amountCents:
           type: integer
           format: int64
@@ -5209,6 +5731,31 @@ components:
       type: object
       description: Row from GET /api/kids/{id}/ledger.
       properties:
+        transactionId:
+          description: Set on a deposit booked from a paid transaction. Such rows cannot be edited or deleted here.
+          type: [integer, "null"]
+          format: int64
+        bookedPeriod:
+          description: The month a withdrawal is booked into (counts toward its surplus). Null for every other entry.
+          oneOf:
+            - type: object
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                year:
+                  type: integer
+                month:
+                  type: integer
+                status:
+                  type: string
+              required: [id, year, month, status]
+            - type: "null"
+        link:
+          description: For a transaction-linked deposit, the transaction's month and category tab. Null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/LedgerLink"
+            - type: "null"
         id:
           type: integer
           format: int64
@@ -5220,7 +5767,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64
@@ -5254,7 +5801,8 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, withdrawal, interest, adjustment]
+          description: deposit is refused (400 deposit_via_month); kid deposits come from transactions in the month.
         amountCents:
           type: integer
           format: int64
@@ -5265,6 +5813,10 @@ components:
           type: [string, "null"]
           format: date
           description: Defaults to today when omitted; the locked-year check is applied to this date.
+        periodId:
+          type: [integer, "null"]
+          format: int64
+          description: Only for entryType=withdrawal. Books the withdrawal into that month, where it counts toward the surplus; the period must be writable.
       required: [owner, entryType, amountCents]
 
     KidEntryCreated:
@@ -5282,7 +5834,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64
@@ -5320,7 +5872,7 @@ components:
           enum: [ours, theirs]
         entryType:
           type: string
-          enum: [opening_balance, deposit, withdrawal, adjustment]
+          enum: [opening_balance, deposit, withdrawal, interest, adjustment]
         amountCents:
           type: integer
           format: int64
@@ -5375,9 +5927,19 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+        withdrawalCents:
+          type: integer
+          format: int64
+          description: Savings withdrawals booked into the month, counted in surplusCents.
         surplusCents:
           type: integer
           format: int64
         closed:
           type: boolean
+        linkedDeposits:
+          type: integer
+          description: Savings deposits written by this month's paid transactions that have a pot or kid destination.
+        withdrawals:
+          type: integer
+          description: Booked savings withdrawals imported for the month (0 when the workbook has no withdrawal section).
       required: [month, incomeTotalCents, expenseTotalCents, surplusCents, closed]

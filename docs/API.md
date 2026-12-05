@@ -25,7 +25,7 @@ POST /api/years/:year/unlock                    (admin, reauth)
 GET  /api/periods?year=
 POST /api/periods
 GET  /api/periods/:id/overview
-POST /api/periods/:id/close                     (admin)
+POST /api/periods/:id/close                     (admin; 409 expected_transactions while expected rows remain)
 POST /api/periods/:id/reopen                    (admin)
 DEL  /api/periods/:id                           (admin, reauth)
 
@@ -33,6 +33,15 @@ CRUD /api/periods/:id/incomes,             /api/incomes/:id
 CRUD /api/periods/:id/budget-lines,        /api/budget-lines/:id
 CRUD /api/periods/:id/transactions,        /api/transactions/:id
 CRUD /api/periods/:id/income-transactions, /api/income-transactions/:id
+     (rows are "expected" or "paid"/"received"; a paid row is locked: PUT answers 409 transaction_paid.
+      An expense can carry a destination: a pot, or a kid plus owner ours/theirs, which owns one
+      deposit in that ledger)
+POST /api/transactions/:id/mark-paid            ({txDate, amountCents?}; creates the linked deposit)
+POST /api/transactions/:id/mark-expected        (open month only; removes the linked deposit)
+POST /api/income-transactions/:id/mark-received ({txDate, amountCents?})
+POST /api/income-transactions/:id/mark-expected (open month only)
+POST /api/periods/:id/savings-withdrawals       ({potId, ...} or {kidId, owner, ...}; counts toward the
+                                                 month's surplus: income - expenses + withdrawals)
 PUT  /api/periods/:id/splits   (carryover pot's percentage is always server-computed)
 
 GET  /api/categories
@@ -43,12 +52,14 @@ GET  /api/pots
 POST/PUT /api/pots, /api/pots/:id, /api/pots/:id/archive                        (admin)
 GET  /api/pots/balances
 GET  /api/pots/:id/ledger
-POST  /api/pots/:id/entries
-PATCH /api/pot-entries/:id     (manual entries only — amountCents)
+POST  /api/pots/:id/entries    (withdrawal, interest, adjustment, opening_balance; a deposit is refused with
+                                400 deposit_via_month, and an opening balance only on an empty ledger)
+PATCH /api/pot-entries/:id     (manual entries only — amountCents; linked entries answer 409 linked_to_transaction)
 DEL   /api/pot-entries/:id     (manual entries only — allocation/carryover_out are lifecycle-managed)
 
 GET   /api/kids, /api/kids/balances, /api/kids/:id/ledger
-POST  /api/kids/:id/entries
+POST  /api/kids/:id/entries    (withdrawal, interest, adjustment, opening_balance; deposits come from
+                                transactions in the month, 400 deposit_via_month)
 PATCH /api/kid-entries/:id
 DEL   /api/kid-entries/:id
 PATCH /api/kids/:id/reported-balance                                            (admin)
@@ -57,7 +68,8 @@ GET  /api/trends/years, /api/trends/category-totals, /api/trends/monthly-totals
 GET  /api/trends/income-sources, /api/trends/pot-balances
 GET  /api/trends/descriptions?categoryId=&sourceId=&limit=  (limit default 20, max 100)
 
-GET  /api/export/years/:year?months=1,2,3   (whole year if months omitted)      (admin)
+GET  /api/export/years/:year?months=1,2,3&lang=en   (whole year if months omitted;
+                                 lang=nl for Dutch labels, anything else or omitted = English)      (admin)
 POST /api/import/xlsx          (multipart: file, year, wipe, resetMaster, closeThrough)  (admin)
                                 (legacy Fam_Finance workbook or this app's own export, auto-detected;
                                  wipe/resetMaster need a fresh reauth and are audit-logged)
@@ -83,8 +95,8 @@ GET /api/integrations/v1/info                       (any valid token)
 GET /api/integrations/v1/kids                       (scope kids:read)  all kids + household totals
 GET /api/integrations/v1/kids/balances              (scope kids:read)  legacy summary, no slugs
 GET /api/integrations/v1/kids/:slug                 (scope kids:read)  one kid, full detail
-GET /api/integrations/v1/kids/:slug/ours            (scope kids:read)  sub-pot "door ons gespaard"
-GET /api/integrations/v1/kids/:slug/theirs          (scope kids:read)  sub-pot "eigen geld"
+GET /api/integrations/v1/kids/:slug/ours            (scope kids:read)  sub-pot saved by us (ours)
+GET /api/integrations/v1/kids/:slug/theirs          (scope kids:read)  sub-pot the kid's own money (theirs)
 GET /api/integrations/v1/pots                       (scope pots:read)  all savings pots + household totals
 GET /api/integrations/v1/pots/:slug                 (scope pots:read)  one pot, full detail
 GET /api/integrations/v1/periods/current            (scope periods:read)  totals of the current month

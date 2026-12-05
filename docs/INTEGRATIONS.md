@@ -103,8 +103,8 @@ export BASE='https://budget.app.example.com/api/integrations/v1'
 │   ├── GET /kids/balances                legacy summary without slugs (kept unchanged)
 │   └── /kids/{slug}
 │       ├── GET /kids/{slug}              one kid, full detail (both sub-pots + combined)
-│       ├── GET /kids/{slug}/ours         sub-pot "door ons gespaard"
-│       └── GET /kids/{slug}/theirs       sub-pot "eigen geld"
+│       ├── GET /kids/{slug}/ours         sub-pot saved by us (`ours`)
+│       └── GET /kids/{slug}/theirs       sub-pot the kid's own money (`theirs`)
 ├── /pots                                 scope pots:read
 │   ├── GET /pots                         all active pots (summary) + household totals
 │   └── GET /pots/{slug}                  one pot, full detail
@@ -201,8 +201,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/kids"
 | `slug` | string | | URL key for the per-kid endpoints. See [Slugs](#slugs). | `"sam"` |
 | `name` | string | | Display name. | `"Sam"` |
 | `totalCents` | integer | cents | Whole balance: `oursCents + theirsCents`. | `104000` |
-| `oursCents` | integer | cents | Balance of the "door ons gespaard" sub-pot (`ours`). | `87500` |
-| `theirsCents` | integer | cents | Balance of the "eigen geld" sub-pot (`theirs`). | `16500` |
+| `oursCents` | integer | cents | Balance of the sub-pot saved by us, the parents (`ours`). | `87500` |
+| `theirsCents` | integer | cents | Balance of the kid's own money sub-pot (`theirs`). | `16500` |
 
 **Totals**
 
@@ -351,7 +351,7 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `totalCents` | integer | cents | `pots.ours.balanceCents + pots.theirs.balanceCents`. | `104000` |
 | `combined` | Flows | | Both sub-pots added together, field by field. Has no `balanceCents`; use `totalCents`. | |
 | `pots` | object | | Always has exactly the keys `ours` and `theirs`, even when a sub-pot has no entries. | |
-| `pots.ours` | SubPot | | "Door ons gespaard". | |
+| `pots.ours` | SubPot | | Saved by us, the parents. | |
 | `pots.theirs` | SubPot | | "Eigen geld". | |
 | `bank` | Bank | | Reconciliation against the balance reported by the bank. | |
 | `lastEntry` | LastEntry or `null` | | The most recent ledger entry across both sub-pots; `null` when the kid has no entries. | |
@@ -363,7 +363,7 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 |---|---|---|---|---|
 | `owner` | string | | `"ours"` or `"theirs"`. | `"ours"` |
 | `balanceCents` | integer | cents | Current balance of this sub-pot (sum of all its entries). | `87500` |
-| *(Flows fields)* | | | `openingBalanceCents`, `depositsCents`, `withdrawalsCents`, `adjustmentsCents`, `thisMonth`, `thisYear`, flattened into the sub-pot object. See Flows. | |
+| *(Flows fields)* | | | `openingBalanceCents`, `depositsCents`, `withdrawalsCents`, `adjustmentsCents`, `interestCents`, `thisMonth`, `thisYear`, flattened into the sub-pot object. See Flows. | |
 | `lastEntry` | LastEntry or `null` | | Most recent entry in this sub-pot; `null` when it has none. | |
 
 **Flows**
@@ -374,10 +374,11 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `depositsCents` | integer | cents | Sum of deposits (positive). | `7500` |
 | `withdrawalsCents` | integer | cents | Sum of withdrawals as a **positive magnitude**. | `3500` |
 | `adjustmentsCents` | integer | cents | Sum of adjustments. **Signed** (a correction can be negative). | `0` |
+| `interestCents` | integer | cents | Sum of bank interest (`interest` entries, positive). Counts as inflow. | `0` |
 | `thisMonth` | Period | | Entries dated in the current calendar month (Europe/Amsterdam). | |
 | `thisYear` | Period | | Entries dated in the current calendar year (Europe/Amsterdam). | |
 
-Invariant: `openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents == balanceCents`
+Invariant: `openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents == balanceCents`
 (for `combined`, equal to `totalCents`).
 
 **Period**
@@ -387,7 +388,8 @@ Invariant: `openingBalanceCents + depositsCents - withdrawalsCents + adjustments
 | `depositsCents` | integer | cents | Deposits in the period (positive). | `2500` |
 | `withdrawalsCents` | integer | cents | Withdrawals in the period, as a **positive magnitude**. | `0` |
 | `adjustmentsCents` | integer | cents | Adjustments in the period (signed). | `0` |
-| `netCents` | integer | cents | `depositsCents - withdrawalsCents + adjustmentsCents`. Can be negative. | `2500` |
+| `interestCents` | integer | cents | Interest in the period (positive). | `0` |
+| `netCents` | integer | cents | `depositsCents + interestCents - withdrawalsCents + adjustmentsCents`. Can be negative. | `2500` |
 
 The opening balance is never part of a period. See [Concepts](#5-concepts).
 
@@ -404,7 +406,7 @@ The opening balance is never part of a period. See [Concepts](#5-concepts).
 | Field | Type | Unit | Meaning | Example |
 |---|---|---|---|---|
 | `date` | string | `YYYY-MM-DD` | The entry date. Latest by date, then by creation order. | `"2026-11-02"` |
-| `type` | string | | `opening_balance`, `deposit`, `withdrawal` or `adjustment`. | `"deposit"` |
+| `type` | string | | `opening_balance`, `deposit`, `withdrawal`, `interest` or `adjustment`. | `"deposit"` |
 | `owner` | string | | `"ours"` or `"theirs"`. | `"ours"` |
 | `amountCents` | integer | cents | **Signed** ledger amount: withdrawals are negative here (e.g. `-3500`), unlike the positive `withdrawalsCents` magnitudes elsewhere. | `2500` |
 
@@ -412,7 +414,7 @@ There is deliberately no description or id.
 
 ### GET /kids/{slug}/ours and GET /kids/{slug}/theirs
 
-Scope: `kids:read`. A single sub-pot: `ours` is "door ons gespaard", `theirs` is "eigen geld".
+Scope: `kids:read`. A single sub-pot: `ours` is the money saved by us, the parents; `theirs` is the kid's own money.
 The body is the SubPot object (see the table above) with `slug`, `name` and `generatedAt` added
 at the top level.
 
@@ -624,10 +626,11 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `withdrawalsCents` | integer | cents | Sum of withdrawals as a **positive magnitude**. | `50000` |
 | `carryoverOutCents` | integer | cents | Sum of `carryover_out` entries as a **positive magnitude**. Only ever non-zero for the carryover pot. | `0` |
 | `adjustmentsCents` | integer | cents | Sum of adjustments. **Signed** (a correction can be negative). | `-5000` |
+| `interestCents` | integer | cents | Sum of bank interest (`interest` entries, positive). Counts as inflow, like a deposit. | `0` |
 | `thisMonth` | PotPeriod | | Entries belonging to the current calendar month (Europe/Amsterdam). See [Period bucketing](#period-bucketing-for-pots). | |
 | `thisYear` | PotPeriod | | Entries belonging to the current calendar year (Europe/Amsterdam). | |
 
-Invariant: `openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents`.
+Invariant: `openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents`.
 
 **PotPeriod**
 
@@ -638,7 +641,8 @@ Invariant: `openingBalanceCents + allocationsCents + depositsCents - withdrawals
 | `withdrawalsCents` | integer | cents | Withdrawals in the period, as a **positive magnitude**. | `0` |
 | `carryoverOutCents` | integer | cents | Carryover-out in the period, as a **positive magnitude**. | `0` |
 | `adjustmentsCents` | integer | cents | Adjustments in the period (signed). | `0` |
-| `netCents` | integer | cents | `allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents`. Can be negative. | `5000` |
+| `interestCents` | integer | cents | Interest in the period (positive). | `0` |
+| `netCents` | integer | cents | `allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents`. Can be negative. | `5000` |
 
 The opening balance is never part of a period.
 
@@ -670,7 +674,7 @@ Which period is used is explained under [Split reference period](#split-referenc
 | Field | Type | Unit | Meaning | Example |
 |---|---|---|---|---|
 | `date` | string | `YYYY-MM-DD` | The entry date. Latest by date, then by creation order. | `"2026-11-02"` |
-| `type` | string | | `opening_balance`, `allocation`, `deposit`, `withdrawal`, `carryover_out` or `adjustment`. | `"deposit"` |
+| `type` | string | | `opening_balance`, `allocation`, `deposit`, `interest`, `withdrawal`, `carryover_out` or `adjustment`. | `"deposit"` |
 | `amountCents` | integer | cents | **Signed** ledger amount: withdrawals and carryover-out are negative here (e.g. `-45000`), unlike the positive `withdrawalsCents` and `carryoverOutCents` magnitudes elsewhere. | `5000` |
 
 There is deliberately no description and no id.
@@ -746,6 +750,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/periods/current"
   "isCurrentMonth": true,
   "incomeCents": 485000,
   "expenseCents": 312500,
+  "withdrawalsCents": 0,
   "surplusCents": 172500,
   "generatedAt": "2026-11-08T14:30:12Z"
 }
@@ -762,7 +767,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/periods/current"
 | `isCurrentMonth` | boolean | | `true` when the period is the current calendar month in Europe/Amsterdam. `false` means `/periods/current` fell back to another period. | `true` |
 | `incomeCents` | integer | cents | Effective income of the month. See [Effective totals](#effective-totals). | `485000` |
 | `expenseCents` | integer | cents | Effective expenses of the month. | `312500` |
-| `surplusCents` | integer | cents | `incomeCents - expenseCents`. **Can be negative.** | `172500` |
+| `withdrawalsCents` | integer | cents | Pot and kid savings withdrawals booked into the month in the app (positive). Zero for most months. | `0` |
+| `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `172500` |
 | `generatedAt` | string | RFC 3339, UTC | When the server built the response. | `"2026-11-08T14:30:12Z"` |
 
 There is deliberately no period id.
@@ -862,7 +868,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/years"
 | `periodsClosed` | integer | | Number of closed month periods in the year. | `10` |
 | `incomeCents` | integer | cents | Effective income summed over all the year's periods, open ones included. | `5310000` |
 | `expenseCents` | integer | cents | Effective expenses summed over all the year's periods. | `4688750` |
-| `surplusCents` | integer | cents | `incomeCents - expenseCents`. **Can be negative.** | `621250` |
+| `withdrawalsCents` | integer | cents | Pot and kid savings withdrawals booked into the year's periods, summed. | `0` |
+| `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `621250` |
 | `averageMonthlySurplusCents` | integer | cents | `surplusCents / (periodsOpen + periodsClosed)`, rounded half away from zero; `0` with no periods. See [Year totals](#year-totals). | `56477` |
 
 Errors: `403 insufficient_scope` without `years:read`.
@@ -929,10 +936,10 @@ that is neither in the years list nor has periods; `403 insufficient_scope` with
 
 Every kid's money is split by who contributed it:
 
-| Dutch term | Meaning | API owner / key |
+| App label | Meaning | API owner / key |
 |---|---|---|
-| **eigen geld** | The kid's own money (pocket money, gifts) | `theirs` |
-| **door ons gespaard** | Saved by us, the parents | `ours` |
+| **Theirs** (Dutch UI: "eigen geld") | The kid's own money (pocket money, gifts) | `theirs` |
+| **Ours** (Dutch UI: "door ons gespaard") | Saved by us, the parents | `ours` |
 
 The kid's total is the sum of both.
 
@@ -941,7 +948,7 @@ The kid's total is the sum of both.
 For each sub-pot (and for `combined`):
 
 ```
-openingBalanceCents + depositsCents - withdrawalsCents + adjustmentsCents == balance
+openingBalanceCents + depositsCents + interestCents - withdrawalsCents + adjustmentsCents == balance
 ```
 
 `withdrawalsCents` is reported as a **positive magnitude** and is subtracted. Adjustments are
@@ -967,7 +974,7 @@ minus the balance reported from the bank. Zero means ledger and bank agree. It i
 For every pot:
 
 ```
-openingBalanceCents + allocationsCents + depositsCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents
+openingBalanceCents + allocationsCents + depositsCents + interestCents - withdrawalsCents - carryoverOutCents + adjustmentsCents == balanceCents
 ```
 
 `withdrawalsCents` and `carryoverOutCents` are reported as **positive magnitudes** and are
@@ -1028,8 +1035,12 @@ year screens show:
   with child categories rolled into the parent line.
 - Every other line counts the amount entered on it. Budget targets never count.
 
-`surplusCents` is `incomeCents - expenseCents`, and it can be **negative** when a month or year is
-overspent. Do not clamp it, and do not assume it is positive in templates.
+`surplusCents` is `incomeCents - expenseCents + withdrawalsCents`, and it can be **negative** when a
+month or year is overspent. Do not clamp it, and do not assume it is positive in templates.
+
+`withdrawalsCents` is the savings the household took out of a pot and booked into that month
+(positive). Only withdrawals booked into the period count; a pot withdrawal with no month
+attached does not change the surplus.
 
 ### Picking the current period
 

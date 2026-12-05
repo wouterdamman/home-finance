@@ -15,7 +15,7 @@ export function useIncomeTransactions(periodId: number, sourceId?: number) {
 export function useCreateIncomeTransaction(periodId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { sourceId: number; amountCents: number; description: string; txDate?: string }) =>
+    mutationFn: (body: { sourceId: number; amountCents: number; description: string; txDate?: string; status?: 'expected' | 'received' }) =>
       api.post<IncomeTransaction>(`/api/periods/${periodId}/income-transactions`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['income-transactions', periodId] })
@@ -31,6 +31,33 @@ export function useUpdateIncomeTransaction(periodId: number) {
   return useMutation({
     mutationFn: ({ id, ...body }: { id: number; amountCents: number; description: string; txDate?: string }) =>
       api.put(`/api/income-transactions/${id}`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['income-transactions', periodId] })
+      qc.invalidateQueries({ queryKey: ['period', periodId, 'overview'] })
+      qc.invalidateQueries({ queryKey: ['income-source-transaction-descriptions'] })
+      invalidatePeriodAggregates(qc)
+    },
+  })
+}
+
+export function useMarkIncomeTransactionReceived(periodId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; txDate: string; amountCents?: number }) =>
+      api.post<IncomeTransaction>(`/api/income-transactions/${id}/mark-received`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['income-transactions', periodId] })
+      qc.invalidateQueries({ queryKey: ['period', periodId, 'overview'] })
+      qc.invalidateQueries({ queryKey: ['income-source-transaction-descriptions'] })
+      invalidatePeriodAggregates(qc)
+    },
+  })
+}
+
+export function useMarkIncomeTransactionExpected(periodId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.post<IncomeTransaction>(`/api/income-transactions/${id}/mark-expected`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['income-transactions', periodId] })
       qc.invalidateQueries({ queryKey: ['period', periodId, 'overview'] })

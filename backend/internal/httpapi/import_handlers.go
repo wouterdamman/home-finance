@@ -105,7 +105,7 @@ func (s *Server) handleImportXLSX(w http.ResponseWriter, r *http.Request) {
 			"requestYear": year,
 			"scope":       "all years",
 			"deletedRows": report.ResetCounts,
-			"notCleared":  []string{"kids", "kid_savings_ledger", "years", "locked_years", "users", "audit_log"},
+			"notCleared":  []string{"kids", "kid_savings_ledger (rows linked to transactions are removed with their transactions)", "years", "locked_years", "users", "audit_log"},
 		})
 	}
 
