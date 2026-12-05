@@ -57,7 +57,8 @@ GET  /api/trends/years, /api/trends/category-totals, /api/trends/monthly-totals
 GET  /api/trends/income-sources, /api/trends/pot-balances
 GET  /api/trends/descriptions?categoryId=&sourceId=&limit=  (limit default 20, max 100)
 
-GET  /api/export/years/:year?months=1,2,3   (whole year if months omitted)      (admin)
+GET  /api/export/years/:year?months=1,2,3&lang=en   (whole year if months omitted;
+                                 lang=nl for Dutch labels, anything else or omitted = English)      (admin)
 POST /api/import/xlsx          (multipart: file, year, wipe, resetMaster, closeThrough)  (admin)
                                 (legacy Fam_Finance workbook or this app's own export, auto-detected;
                                  wipe/resetMaster need a fresh reauth and are audit-logged)

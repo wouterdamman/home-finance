@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +28,19 @@ import (
 // same income/expense totals, same row counts, no duplicated rows on a second
 // import of the same file.
 func TestExportImportRoundTrip(t *testing.T) {
+	for _, tc := range []struct {
+		lang string
+		year int
+	}{{"en", 2053}, {"nl", 2065}} {
+		t.Run(tc.lang, func(t *testing.T) {
+			runExportImportRoundTrip(t, tc.lang, tc.year)
+		})
+	}
+}
+
+// runExportImportRoundTrip exports one period in the given language (the
+// export's lang parameter) and feeds the workbook back through the importer.
+func runExportImportRoundTrip(t *testing.T, lang string, year int) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Skip("DATABASE_URL not set, skipping integration test")
@@ -38,16 +52,15 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	const (
-		year        = 2053
-		month       = 7
-		plainSource = "ZTest Salaris 2053"
-		itemSource  = "ZTest Freelance 2053"
-		trackedCat  = "ZTest Boodschappen 2053"
-		fixedCat    = "ZTest Huur 2053"
-	)
+	const month = 7
+	ys := strconv.Itoa(year)
+	plainSource := "ZTest Salaris " + ys
+	itemSource := "ZTest Freelance " + ys
+	trackedCat := "ZTest Boodschappen " + ys
+	fixedCat := "ZTest Huur " + ys
+	savingsPot := "ZTest RT savings " + ys
+	date := func(day string) string { return fmt.Sprintf("%d-07-%s", year, day) }
 
-	const savingsPot = "ZTest RT savings 2053"
 	t.Cleanup(func() {
 		pool.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
 		pool.Exec(ctx, `DELETE FROM pots WHERE name=$1`, savingsPot)
@@ -80,21 +93,21 @@ func TestExportImportRoundTrip(t *testing.T) {
 
 	exec(`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, sort_order) VALUES ($1,$2,$3,250000,'normal',0)`, periodID, plainID, plainSource)
 	exec(`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, sort_order) VALUES ($1,$2,$3,0,'normal',1)`, periodID, itemID, itemSource)
-	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,30000,'Klus A','2053-07-05')`, periodID, itemID)
+	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,30000,'Klus A',$3)`, periodID, itemID, date("05"))
 	exec(`INSERT INTO income_transactions (period_id, source_id, amount_cents, description, tx_date) VALUES ($1,$2,15000,'Klus B',NULL)`, periodID, itemID)
 
 	exec(`INSERT INTO budget_lines (period_id, category_id, label, amount_cents, tracks_transactions, sort_order) VALUES ($1,$2,$3,40000,true,0)`, periodID, trackedID, trackedCat)
 	exec(`INSERT INTO budget_lines (period_id, category_id, label, amount_cents, tracks_transactions, sort_order) VALUES ($1,$2,$3,100000,false,1)`, periodID, fixedID, fixedCat)
-	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,25000,'AH','2053-07-03')`, periodID, trackedID)
+	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,25000,'AH',$3)`, periodID, trackedID, date("03"))
 	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,17000,'Zonder datum',NULL)`, periodID, trackedID)
-	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,-5000,'Retour','2053-07-10')`, periodID, trackedID)
+	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,-5000,'Retour',$3)`, periodID, trackedID, date("10"))
 
-	// A booked savings withdrawal sits in the exported Opnames section. The
+	// A booked savings withdrawal sits in the exported withdrawals section. The
 	// importer reads that section back as the month's withdrawals: it must
 	// neither become a transaction nor disturb the totals, and a reimport
 	// without wipe leaves exactly one row.
 	potID := scanID(`INSERT INTO pots (name, kind, sort_order) VALUES ($1,'normal',0) RETURNING id`, savingsPot)
-	exec(`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date) VALUES ($1,$2,'withdrawal',-50000,'ZTest booked','2053-07-12')`, potID, periodID)
+	exec(`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date) VALUES ($1,$2,'withdrawal',-50000,'ZTest booked',$3)`, potID, periodID, date("12"))
 
 	const wantIncome int64 = 295000  // 250000 + (30000 + 15000) itemized
 	const wantExpense int64 = 137000 // (25000 + 17000 - 5000) tracked + 100000 fixed
@@ -105,7 +118,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	srv := httptest.NewServer(httpapi.NewServer(cfg, pool, sm, nil))
 	t.Cleanup(srv.Close)
 
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/export/years/2053?months=7", nil)
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/export/years/%d?months=%d&lang=%s", srv.URL, year, month, lang), nil)
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
@@ -196,14 +209,14 @@ func TestExportImportRoundTrip(t *testing.T) {
 
 // exportPeriodToFile drives the real export handler for one month and returns
 // the path of the written workbook.
-func exportPeriodToFile(t *testing.T, pool *pgxpool.Pool, year, month int) string {
+func exportPeriodToFile(t *testing.T, pool *pgxpool.Pool, year, month int, lang string) string {
 	t.Helper()
 	cfg := &config.Config{DevFakeAuth: true, Env: "development", SessionSecure: false}
 	sm := auth.NewSessionManager(pool, false, auth.DefaultSessionLifetime, auth.DefaultSessionIdleTimeout)
 	srv := httptest.NewServer(httpapi.NewServer(cfg, pool, sm, nil))
 	t.Cleanup(srv.Close)
 
-	url := fmt.Sprintf("%s/api/export/years/%d?months=%d", srv.URL, year, month)
+	url := fmt.Sprintf("%s/api/export/years/%d?months=%d&lang=%s", srv.URL, year, month, lang)
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	resp, err := srv.Client().Do(req)
@@ -289,7 +302,7 @@ func TestRoundTripKeepsUntrackedLineUntracked(t *testing.T) {
 
 	const wantExpense int64 = 55000 // 20000 tracked + 35000 untracked amount
 
-	path := exportPeriodToFile(t, pool, year, month)
+	path := exportPeriodToFile(t, pool, year, month, "nl")
 
 	sheets, skipped, err := importer.DetectAndParse(path)
 	if err != nil {
@@ -386,7 +399,7 @@ func TestRoundTripExportsTransactionsWithoutTrackedLine(t *testing.T) {
 	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,12500,'Reparatie','2063-09-02')`, periodID, fixedID)
 	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,7500,'Zonder datum',NULL)`, periodID, fixedID)
 
-	path := exportPeriodToFile(t, pool, year, month)
+	path := exportPeriodToFile(t, pool, year, month, "en")
 
 	sheets, skipped, err := importer.DetectAndParse(path)
 	if err != nil {

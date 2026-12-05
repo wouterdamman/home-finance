@@ -40,13 +40,14 @@ type SheetData struct {
 	Txs       []TxRow
 	IncomeTxs []IncomeTxRow
 	// Withdrawals are the savings withdrawals booked into the month (the export's
-	// "Opnames spaargeld" section). Only the export-format Details sheet carries them.
+	// savings-withdrawals section, "Opnames spaargeld" or "Savings withdrawals").
+	// Only the export-format Details sheet carries them.
 	Withdrawals []WithdrawalRow
-	// HasLinkColumns is set when the sheet's Transacties header carries the
-	// Spaarpot and Kind columns, i.e. it states every transaction's destination.
+	// HasLinkColumns is set when the sheet's transactions header carries the
+	// savings-pot and kid columns, i.e. it states every transaction's destination.
 	// The legacy layout and exports from before those columns never set it.
 	HasLinkColumns bool
-	// HasWithdrawalSection is set when the sheet has an "Opnames spaargeld"
+	// HasWithdrawalSection is set when the sheet has a savings-withdrawals
 	// section, even an empty one. When it is false the sheet says nothing about
 	// withdrawals and the month's booked withdrawals are left untouched.
 	HasWithdrawalSection bool
@@ -112,7 +113,7 @@ type IncomeTxRow struct {
 }
 
 // WithdrawalRow is one savings withdrawal booked into a month (the export's
-// "Opnames spaargeld" section). AmountCents is positive; the mapper stores it
+// savings-withdrawals section). AmountCents is positive; the mapper stores it
 // as a negative pot_ledger row, the same way the app books one.
 type WithdrawalRow struct {
 	// Date is YYYY-MM-DD, or empty when the cell was blank or unreadable (the

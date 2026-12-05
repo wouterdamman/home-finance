@@ -156,7 +156,7 @@ func TestExportImportKeepsSavingsLinks(t *testing.T) {
 	}
 	before := snapshot()
 
-	path := exportPeriodToFile(t, pool, year, month)
+	path := exportPeriodToFile(t, pool, year, month, "en")
 
 	// verify runs one import and checks everything that must hold after it.
 	verify := func(label string, wipe bool) {

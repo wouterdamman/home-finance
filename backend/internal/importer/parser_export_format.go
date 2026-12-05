@@ -37,8 +37,9 @@ var sectionHeaders = map[string][]string{
 }
 
 // ParseXLSXExportFormat reads sheets produced by this app's own export
-// (one sheet per month: Inkomsten/Uitgaven/Transacties/Inkomsten transacties/
-// Opnames spaargeld sections) and returns the same SheetData shape ParseXLSX
+// (one sheet per month, named YYYY-MM in both languages: the Income/Expenses/
+// Transactions/Income transactions/Savings withdrawals sections, in Dutch or
+// English depending on the export's lang parameter) and returns the same SheetData shape ParseXLSX
 // produces, so Run() needs no changes to consume either source. Pot splits are
 // not present in the export format, so periods parsed this way import without
 // splits — a close on such a period allocates nothing to pots (see mapper.go).
@@ -87,12 +88,14 @@ type exportSheetContent struct {
 	lines     []BudgetLineRow
 	txs       []TxRow
 	incomeTxs []IncomeTxRow
-	// withdrawals are the rows of the "Opnames spaargeld" section.
+	// withdrawals are the rows of the savings-withdrawals section ("Opnames
+	// spaargeld" / "Savings withdrawals").
 	withdrawals []WithdrawalRow
-	// hasLinkColumns: the Transacties header carries the Spaarpot and Kind
-	// columns, so the sheet states every transaction's destination.
+	// hasLinkColumns: the transactions header carries the savings-pot and kid
+	// columns (Spaarpot/Kind or Savings pot/Kid), so the sheet states every
+	// transaction's destination.
 	hasLinkColumns bool
-	// hasWithdrawalSection: the sheet has an "Opnames spaargeld" section, even
+	// hasWithdrawalSection: the sheet has a savings-withdrawals section, even
 	// an empty one. Its absence means "says nothing about withdrawals".
 	hasWithdrawalSection bool
 	problems             []string
@@ -131,7 +134,7 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 	// Column indexes of the optional columns, -1 when the sheet lacks them.
 	txStatusCol, txPotCol, txKidCol, txOwnerCol := -1, -1, -1, -1
 	incomeTxStatusCol := -1
-	// Kind/Eigenaar columns of the "Opnames spaargeld" section (absent in older exports).
+	// Kid and owner columns of the savings-withdrawals section (absent in older exports).
 	wdKidCol, wdOwnerCol := -1, -1
 
 	col := func(row []string, i int) string {
@@ -175,8 +178,8 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 		}
 		return strings.TrimSpace(raw)
 	}
-	// normalizeOwner maps ons/kind (or ours/theirs) to ours/theirs. Unknown
-	// values pass through so the mapper can report them.
+	// normalizeOwner maps the owner cell (ons/kind, or ours/theirs) to
+	// ours/theirs. Unknown values pass through so the mapper can report them.
 	normalizeOwner := func(raw string) string {
 		switch strings.ToLower(strings.TrimSpace(raw)) {
 		case "":
@@ -212,8 +215,9 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 			c.hasWithdrawalSection = true
 			continue
 		// Anchored on the exact strings the export writes: a prefix match ends
-		// the section on a real category named "Totaal onderhoud" too, silently
-		// discarding every row after it.
+		// the section on a real category named "Totaal onderhoud" (a Dutch
+		// category name, "Total maintenance") too, silently discarding every
+		// row after it.
 		case "totaal inkomsten", "total income",
 			"totaal uitgaven", "total expenses",
 			"totaal opnames", "total withdrawals",
@@ -369,9 +373,9 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 	return c
 }
 
-// parseExpenseType reads the Uitgaven section's Type column, which the export
-// writes as "Vast" (amount_cents is the line's amount) or "Boekingen" (the
-// amount is the sum of its transactions). Carrying it back is what makes the
+// parseExpenseType reads the expenses section's Type column, which the export
+// writes as "Vast"/"Fixed" (amount_cents is the line's amount) or
+// "Boekingen"/"Transactions" (the amount is the sum of its transactions). Carrying it back is what makes the
 // round trip exact: inferring tracks_transactions from a label match against
 // the Transacties section flipped an untracked line to tracked as soon as it
 // had any stale transactions under it — legitimate data, since the toggle is

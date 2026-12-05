@@ -3578,6 +3578,13 @@ paths:
           description: Comma-separated month numbers (1-12). Omitted or empty means all twelve.
           schema:
             type: string
+        - name: lang
+          in: query
+          description: Language of the sheet titles, column headers, status/owner cells, month names and sheet names. "nl" for Dutch; any other value, or omitted, gives English. The importer reads both languages back.
+          schema:
+            type: string
+            enum: [en, nl]
+            default: en
       responses:
         "200":
           description: Workbook, sent as an attachment named home-finance-{year}.xlsx.

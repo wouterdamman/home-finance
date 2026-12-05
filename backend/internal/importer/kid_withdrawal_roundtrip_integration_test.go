@@ -77,7 +77,7 @@ func TestPotAndKidWithdrawalsSurviveWipeReimport(t *testing.T) {
 	// Income 2500, expense 1000, pot 500 and kid 150 withdrawn -> surplus 2150.
 	const wantIncome, wantExpense, wantWithdrawals int64 = 250000, 100000, 65000
 
-	path := exportPeriodToFile(t, pool, year, month)
+	path := exportPeriodToFile(t, pool, year, month, "en")
 
 	count := func(sql string, args ...any) int64 {
 		t.Helper()

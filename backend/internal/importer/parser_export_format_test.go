@@ -74,6 +74,125 @@ func exportFixture() []exportRow {
 	}
 }
 
+// englishExportFixture is a month sheet as the export writes it with lang=en:
+// every section title, column header, total row, status, type and owner value
+// in English, plus a savings withdrawal from a pot and from a kid.
+func englishExportFixture() []exportRow {
+	return []exportRow{
+		{"July 2026"},
+		{},
+		{"Income"},
+		{"Source", "Amount"},
+		{"Salary", 2500.0},
+		{"Freelance", 450.0},
+		{"Total income", 2950.0},
+		{},
+		{"Expenses"},
+		{"Category", "Amount", "Type"},
+		{"Groceries", 370.0, "Transactions"},
+		{"Maintenance", 150.0, "Fixed"},
+		{"Rent", 1000.0, "Fixed"},
+		{"Total expenses", 1520.0},
+		{},
+		{"Savings withdrawals"},
+		{"Date", "Savings pot", "Description", "Amount", "Kid", "Owner"},
+		{"2026-07-12", "Holiday", "Trip", 500.0},
+		{"", "", "Mia's savings", 150.0, "Mia", "theirs"},
+		{"Total withdrawals", 650.0},
+		{},
+		{"Surplus", 780.0},
+		{},
+		{"Transactions"},
+		{"Date", "Category", "Description", "Amount", "Status", "Savings pot", "Kid", "Owner"},
+		{"2026-07-03", "Groceries", "AH", 250.0, "Paid"},
+		{"2026-07-10", "Groceries", "Planned", 170.0, "Expected"},
+		{"", "Groceries", "Undated", 170.0, "Paid"},
+		{},
+		{"Income transactions"},
+		{"Date", "Source", "Description", "Amount", "Status"},
+		{"2026-07-05", "Freelance", "Job A", 300.0, "Received"},
+		{"2026-07-20", "Freelance", "Job B", 150.0, "Expected"},
+	}
+}
+
+func TestParseEnglishExportSheet(t *testing.T) {
+	path := writeSheet(t, "2026-07", englishExportFixture())
+
+	sheets, skipped, err := DetectAndParse(path)
+	if err != nil {
+		t.Fatalf("DetectAndParse: %v", err)
+	}
+	if len(skipped) != 0 {
+		t.Errorf("skipped: want none, got %v", skipped)
+	}
+	var ov, det *SheetData
+	for i := range sheets {
+		if sheets[i].Kind == "Overview" {
+			ov = &sheets[i]
+		} else {
+			det = &sheets[i]
+		}
+	}
+	if ov == nil || det == nil {
+		t.Fatal("expected one Overview and one Details sheet")
+	}
+	if ov.Year != 2026 || ov.Month != 7 {
+		t.Errorf("period: want 2026-07, got %d-%02d", ov.Year, ov.Month)
+	}
+	if len(ov.Problems) != 0 {
+		t.Errorf("overview problems: want none, got %v", ov.Problems)
+	}
+	if len(det.Problems) != 0 {
+		t.Errorf("details problems: want none, got %v", det.Problems)
+	}
+
+	if len(ov.Incomes) != 2 || ov.Incomes[0].Label != "Salary" || ov.Incomes[1].AmountCents != 45000 {
+		t.Errorf("incomes: got %+v", ov.Incomes)
+	}
+	if len(ov.Lines) != 3 {
+		t.Fatalf("budget lines: want 3, got %+v", ov.Lines)
+	}
+	if tr := ov.Lines[0].TracksTransactions; tr == nil || !*tr {
+		t.Errorf("Transactions type: want tracked, got %v", tr)
+	}
+	if tr := ov.Lines[1].TracksTransactions; tr == nil || *tr {
+		t.Errorf("Fixed type: want untracked, got %v", tr)
+	}
+
+	if len(det.Txs) != 3 {
+		t.Fatalf("transactions: want 3, got %+v", det.Txs)
+	}
+	wantStatus := []string{"paid", "expected", "paid"}
+	for i, tx := range det.Txs {
+		if tx.Status != wantStatus[i] {
+			t.Errorf("transaction %d status: want %q, got %q", i, wantStatus[i], tx.Status)
+		}
+	}
+	if det.Txs[2].Date != "" {
+		t.Errorf("undated transaction: want empty date, got %q", det.Txs[2].Date)
+	}
+
+	if len(det.IncomeTxs) != 2 {
+		t.Fatalf("income transactions: want 2, got %+v", det.IncomeTxs)
+	}
+	if det.IncomeTxs[0].Status != "received" || det.IncomeTxs[1].Status != "expected" {
+		t.Errorf("income transaction statuses: got %q, %q", det.IncomeTxs[0].Status, det.IncomeTxs[1].Status)
+	}
+
+	if !det.HasWithdrawalSection || !det.HasLinkColumns {
+		t.Errorf("flags: want withdrawal section and link columns, got %v %v", det.HasWithdrawalSection, det.HasLinkColumns)
+	}
+	if len(det.Withdrawals) != 2 {
+		t.Fatalf("withdrawals: want 2, got %+v", det.Withdrawals)
+	}
+	if w := det.Withdrawals[0]; w.PotName != "Holiday" || w.AmountCents != 50000 || w.Date != "2026-07-12" {
+		t.Errorf("pot withdrawal: got %+v", w)
+	}
+	if w := det.Withdrawals[1]; w.KidName != "Mia" || w.KidOwner != "theirs" || w.AmountCents != 15000 {
+		t.Errorf("kid withdrawal: got %+v", w)
+	}
+}
+
 func TestDetectAndParseExportFormatRoundTrip(t *testing.T) {
 	path := writeSheet(t, "2026-07", exportFixture())
 
@@ -127,8 +246,9 @@ func TestDetectAndParseExportFormatRoundTrip(t *testing.T) {
 		t.Errorf("income total: want 295000, got %d", incomeTotal)
 	}
 
-	// ── Expenses: "Totaal onderhoud" must not terminate the section, and a
-	//    €0 placeholder line must survive ──
+	// ── Expenses: a category named "Totaal onderhoud" (Dutch for "Total
+	//    maintenance") must not terminate the section, and a €0 placeholder
+	//    line must survive ──
 	if len(ov.Lines) != 5 {
 		t.Fatalf("budget lines: want 5, got %+v", ov.Lines)
 	}
