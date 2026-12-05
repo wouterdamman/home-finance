@@ -213,7 +213,6 @@
     "withdrawalSource": "Source",
     "groupPots": "Pots",
     "groupKids": "Kids",
-    "surplusFormula": "Income − expenses + withdrawals",
     "noWithdrawals": "No withdrawals booked",
     "deleteWithdrawalConfirm": "Delete this withdrawal? It will no longer count toward this month’s surplus.",
     "totalWithdrawals": "Total withdrawals"

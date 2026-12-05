@@ -468,9 +468,6 @@ export default function MonthOverview() {
         <Title order={3}>{monthName} {y}</Title>
 
         <HeroStat label={t('month.surplusLabel')} value={<MoneyText cents={surplusCents} span fw={800} size="2.5rem" colored />} />
-        <Text size="xs" c="dimmed" ta="center">
-          {t('month.surplusFormula')}: <MoneyText cents={incomeTotalCents} span size="xs" /> − <MoneyText cents={expenseTotalCents} span size="xs" /> + <MoneyText cents={withdrawalsTotalCents} span size="xs" />
-        </Text>
 
         <Stack gap="xs">
           <Group justify="space-between">
@@ -1148,9 +1145,6 @@ export default function MonthOverview() {
           <Title order={3}>{t('month.surplusLabel')}</Title>
           <MoneyText cents={surplusCents} size="xl" fw={800} colored />
         </Group>
-        <Text size="xs" c="dimmed" ta="right" mt={4}>
-          {t('month.surplusFormula')}: <MoneyText cents={incomeTotalCents} span size="xs" /> − <MoneyText cents={expenseTotalCents} span size="xs" /> + <MoneyText cents={withdrawalsTotalCents} span size="xs" />
-        </Text>
       </Paper>
 
       {/* Splits */}

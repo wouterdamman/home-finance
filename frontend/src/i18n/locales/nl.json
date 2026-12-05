@@ -213,7 +213,6 @@
     "withdrawalSource": "Van",
     "groupPots": "Potten",
     "groupKids": "Kinderen",
-    "surplusFormula": "Inkomsten − uitgaven + opnames",
     "noWithdrawals": "Geen opnames geboekt",
     "deleteWithdrawalConfirm": "Deze opname verwijderen? Ze telt dan niet meer mee in het overschot van deze maand.",
     "totalWithdrawals": "Totaal opnames"
