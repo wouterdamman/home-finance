@@ -26068,14 +26068,6 @@
   },
   {
    "kid": "Noor",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2366,
-   "description": "Sparen december",
-   "date": "2026-12-01"
-  },
-  {
-   "kid": "Noor",
    "owner": "theirs",
    "entryType": "deposit",
    "amountCents": 440,
@@ -26108,14 +26100,6 @@
   },
   {
    "kid": "Daan",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2060,
-   "description": "Sparen december",
-   "date": "2026-12-01"
-  },
-  {
-   "kid": "Daan",
    "owner": "theirs",
    "entryType": "deposit",
    "amountCents": 335,
@@ -26129,14 +26113,6 @@
    "amountCents": 43930,
    "description": "Correctie",
    "date": "2025-12-25"
-  },
-  {
-   "kid": "Sem",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 3993,
-   "description": "Sparen december",
-   "date": "2026-12-01"
   }
  ]
 }
