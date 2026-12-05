@@ -20,6 +20,7 @@ import { useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteK
 import MoneyText from '../components/MoneyText'
 import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
+import { localizeCarryoverLabel } from '../lib/carryoverLabel'
 import { getErrorMessage } from '../api/client'
 import HeroStat from '../components/mobile/HeroStat'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
@@ -154,7 +155,11 @@ export default function MonthOverview() {
   )
   if (!overview) return <Skeleton h={600} />
 
-  const { period, incomes, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents } = overview
+  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents } = overview
+  // The stored carryover label is Dutch; show it in the interface language.
+  const incomes = overview.incomes.map(inc => (
+    inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
+  ))
   const isClosed = period.status === 'closed'
   const monthName = monthNames[m]
 

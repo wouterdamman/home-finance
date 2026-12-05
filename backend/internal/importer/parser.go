@@ -171,11 +171,14 @@ func cell(f *excelize.File, sheet, col string, row int) string {
 }
 
 // isCarryoverLabel reports whether an income label is one of the
-// "Doorlopen maand <maand>" entries that closing a period generates. They must
-// never be re-imported as ordinary income: close writes its own copy, so an
-// imported one double-counts the carryover and invents an income source for it.
+// "Doorlopen maand <maand>" entries that closing a period generates ("Carryover
+// from <month>" is accepted too: the UI shows that wording and older demo data
+// stored it). They must never be re-imported as ordinary income: close writes
+// its own copy, so an imported one double-counts the carryover and invents an
+// income source for it.
 func isCarryoverLabel(label string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(label)), "doorlopen maand")
+	l := strings.ToLower(strings.TrimSpace(label))
+	return strings.HasPrefix(l, "doorlopen maand") || strings.HasPrefix(l, "carryover from")
 }
 
 func parseOverview(f *excelize.File, sheet string) ([]IncomeRow, []BudgetLineRow, []SplitRow, []string) {
