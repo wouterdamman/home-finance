@@ -42,11 +42,13 @@ func LinkedDepositYearsForTransactions(ctx context.Context, q Querier, periodID 
 }
 
 // PeriodCascadeEntryYears returns the distinct entry years of every pot and kid
-// ledger row that deleting the given periods removes: rows booked into them by
-// period_id, and rows linked to their transactions (both ON DELETE CASCADE).
+// ledger row that deleting the given periods removes: withdrawals booked into
+// them by period_id, and deposits linked to their transactions (both ON DELETE
+// CASCADE). Allocation and carryover_out rows are left out on purpose: their
+// entry_date is often an import artifact and their real year is the period's.
 func PeriodCascadeEntryYears(ctx context.Context, q Querier, periodIDs []int64) ([]int, error) {
 	return entryYears(ctx, q, `
-		SELECT EXTRACT(YEAR FROM entry_date)::int FROM pot_ledger WHERE period_id = ANY($1)
+		SELECT EXTRACT(YEAR FROM entry_date)::int FROM pot_ledger WHERE period_id = ANY($1) AND entry_type = 'withdrawal'
 		UNION
 		SELECT EXTRACT(YEAR FROM entry_date)::int FROM kid_savings_ledger WHERE period_id = ANY($1)
 		UNION
