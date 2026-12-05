@@ -1029,6 +1029,34 @@ func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Re
 	s.insertPotEntry(w, r, *body.PotID, "withdrawal", -body.AmountCents, body.Description, body.EntryDate, &periodID)
 }
 
+// beginLockedWrite opens the transaction for a savings write that must not race
+// with closing a month. When periodID is set it takes the period's shared lock
+// (lockPeriodForStatusChange), which also refuses a locked year for dateYear.
+// On refusal or failure it writes the error response and returns ok=false; on
+// success the caller defers Rollback and commits when the write is done.
+func (s *Server) beginLockedWrite(w http.ResponseWriter, r *http.Request, op string, periodID *int64, dateYear int) (tx pgx.Tx, ok bool) {
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		dbError(w, op+" begin", err)
+		return nil, false
+	}
+	if periodID != nil {
+		refusal, err := lockPeriodForStatusChange(ctx, tx, *periodID, dateYear)
+		if err != nil {
+			tx.Rollback(ctx)
+			dbError(w, op+" period lock", err)
+			return nil, false
+		}
+		if refusal != nil {
+			tx.Rollback(ctx)
+			Error(w, refusal.status, refusal.code, refusal.msg)
+			return nil, false
+		}
+	}
+	return tx, true
+}
+
 // insertPotEntry writes one pot_ledger row and answers 201, or writes the error
 // response and returns. amountCents is signed as stored (withdrawals negative).
 // periodID books the row into a period; that is only allowed for withdrawals,
@@ -1053,17 +1081,28 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 		Error(w, http.StatusBadRequest, "bad_request", "entryDate must be YYYY-MM-DD")
 		return
 	}
+	if periodID != nil && entryType != "withdrawal" {
+		Error(w, http.StatusBadRequest, "bad_request", "periodId is only allowed for withdrawals")
+		return
+	}
+	if periodID == nil && !isYearWritable(ctx, s.pool, w, year) {
+		return
+	}
+	var tx pgx.Tx
+	if periodID != nil || entryType == "opening_balance" {
+		if tx, ok = s.beginLockedWrite(w, r, "createPotEntry", periodID, year); !ok {
+			return
+		}
+		defer tx.Rollback(ctx)
+	}
+	var q querier = s.pool
+	if tx != nil {
+		q = tx
+	}
 	if periodID != nil {
-		if entryType != "withdrawal" {
-			Error(w, http.StatusBadRequest, "bad_request", "periodId is only allowed for withdrawals")
-			return
-		}
-		if !isPeriodWritable(ctx, s.pool, w, *periodID) {
-			return
-		}
 		var kind string
 		var archived bool
-		if err := s.pool.QueryRow(ctx, `SELECT kind, archived_at IS NOT NULL FROM pots WHERE id=$1`, potID).Scan(&kind, &archived); err != nil {
+		if err := q.QueryRow(ctx, `SELECT kind, archived_at IS NOT NULL FROM pots WHERE id=$1`, potID).Scan(&kind, &archived); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				Error(w, http.StatusNotFound, "not_found", "pot not found")
 				return
@@ -1076,12 +1115,18 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 			return
 		}
 	}
-	if !isYearWritable(ctx, s.pool, w, year) {
-		return
-	}
 	if entryType == "opening_balance" {
+		// Locking the pot row serializes concurrent openings, so both cannot see an empty ledger.
+		if err := q.QueryRow(ctx, `SELECT 1 FROM pots WHERE id=$1 FOR UPDATE`, potID).Scan(new(int)); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				Error(w, http.StatusNotFound, "not_found", "pot not found")
+				return
+			}
+			dbError(w, "createPotEntry lock", err)
+			return
+		}
 		var hasRows bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pot_ledger WHERE pot_id=$1)`, potID).Scan(&hasRows); err != nil {
+		if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pot_ledger WHERE pot_id=$1)`, potID).Scan(&hasRows); err != nil {
 			dbError(w, "createPotEntry openingBalance", err)
 			return
 		}
@@ -1092,7 +1137,7 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 	}
 	var id int64
 	var storedDate time.Time
-	if err := s.pool.QueryRow(ctx,
+	if err := q.QueryRow(ctx,
 		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date,period_id) VALUES ($1,$2,$3,$4,COALESCE($5,CURRENT_DATE),$6) RETURNING id, entry_date`,
 		potID, entryType, amountCents, description, entryDate, periodID).Scan(&id, &storedDate); err != nil {
 		var pgErr *pgconn.PgError
@@ -1102,6 +1147,12 @@ func (s *Server) insertPotEntry(w http.ResponseWriter, r *http.Request, potID in
 		}
 		mapDBError(w, "createPotEntry", err)
 		return
+	}
+	if tx != nil {
+		if err := tx.Commit(ctx); err != nil {
+			dbError(w, "createPotEntry commit", err)
+			return
+		}
 	}
 	s.auditLog(ctx, "pot.entry", "pot", potID, map[string]any{"entryType": entryType, "amountCents": amountCents, "description": description, "periodId": periodID})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "potId": potID, "entryType": entryType, "amountCents": amountCents, "description": description, "entryDate": storedDate.Format("2006-01-02"), "periodId": periodID})
@@ -1199,13 +1250,20 @@ func (s *Server) handleDeletePotEntry(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "bad_request", "cannot delete an automatically generated entry")
 		return
 	}
-	if periodID != nil && !isPeriodWritable(r.Context(), s.pool, w, *periodID) {
+	var tx pgx.Tx
+	if periodID != nil {
+		if tx, ok = s.beginLockedWrite(w, r, "deletePotEntry", periodID, entryDate.Year()); !ok {
+			return
+		}
+		defer tx.Rollback(r.Context())
+	} else if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
 		return
 	}
-	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
-		return
+	var q querier = s.pool
+	if tx != nil {
+		q = tx
 	}
-	tag, err := s.pool.Exec(r.Context(), `DELETE FROM pot_ledger WHERE id=$1`, id)
+	tag, err := q.Exec(r.Context(), `DELETE FROM pot_ledger WHERE id=$1`, id)
 	if err != nil {
 		dbError(w, "deletePotEntry", err)
 		return
@@ -1213,6 +1271,12 @@ func (s *Server) handleDeletePotEntry(w http.ResponseWriter, r *http.Request) {
 	if tag.RowsAffected() == 0 {
 		Error(w, http.StatusNotFound, "not_found", "entry not found")
 		return
+	}
+	if tx != nil {
+		if err := tx.Commit(r.Context()); err != nil {
+			dbError(w, "deletePotEntry commit", err)
+			return
+		}
 	}
 	s.auditLog(r.Context(), "pot.entry.delete", "pot", potID, map[string]any{"entryId": id, "entryType": entryType})
 	w.WriteHeader(http.StatusNoContent)
