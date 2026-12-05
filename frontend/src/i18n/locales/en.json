@@ -296,7 +296,7 @@
     "entry_adjustment": "Adjustment",
     "entry_opening_balance": "Opening balance",
     "reportedBalance": "Bank balance",
-    "depositsViaMonth": "Deposits are entered in the month (Sparen kinderen) and appear here automatically.",
+    "depositsViaMonth": "Deposits are entered as transactions in the month and appear here automatically.",
     "reportedAsOf": "as of {{date}}",
     "updateReportedBalance": "Update bank balance",
     "diff": "Δ",

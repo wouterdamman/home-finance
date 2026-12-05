@@ -296,7 +296,7 @@
     "entry_adjustment": "Correctie",
     "entry_opening_balance": "Beginsaldo",
     "reportedBalance": "Banksaldo",
-    "depositsViaMonth": "Stortingen voer je in bij de maand (Sparen kinderen); ze verschijnen hier vanzelf.",
+    "depositsViaMonth": "Stortingen voer je in als transactie in de maand; ze verschijnen hier vanzelf.",
     "reportedAsOf": "per {{date}}",
     "updateReportedBalance": "Banksaldo bijwerken",
     "diff": "Δ",

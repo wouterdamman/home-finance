@@ -103,8 +103,8 @@ export BASE='https://budget.app.example.com/api/integrations/v1'
 │   ├── GET /kids/balances                legacy summary without slugs (kept unchanged)
 │   └── /kids/{slug}
 │       ├── GET /kids/{slug}              one kid, full detail (both sub-pots + combined)
-│       ├── GET /kids/{slug}/ours         sub-pot "door ons gespaard"
-│       └── GET /kids/{slug}/theirs       sub-pot "eigen geld"
+│       ├── GET /kids/{slug}/ours         sub-pot saved by us (`ours`)
+│       └── GET /kids/{slug}/theirs       sub-pot the kid's own money (`theirs`)
 ├── /pots                                 scope pots:read
 │   ├── GET /pots                         all active pots (summary) + household totals
 │   └── GET /pots/{slug}                  one pot, full detail
@@ -201,8 +201,8 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/kids"
 | `slug` | string | | URL key for the per-kid endpoints. See [Slugs](#slugs). | `"sam"` |
 | `name` | string | | Display name. | `"Sam"` |
 | `totalCents` | integer | cents | Whole balance: `oursCents + theirsCents`. | `104000` |
-| `oursCents` | integer | cents | Balance of the "door ons gespaard" sub-pot (`ours`). | `87500` |
-| `theirsCents` | integer | cents | Balance of the "eigen geld" sub-pot (`theirs`). | `16500` |
+| `oursCents` | integer | cents | Balance of the sub-pot saved by us, the parents (`ours`). | `87500` |
+| `theirsCents` | integer | cents | Balance of the kid's own money sub-pot (`theirs`). | `16500` |
 
 **Totals**
 
@@ -351,7 +351,7 @@ Key order in a real response may differ (JSON objects are unordered); do not dep
 | `totalCents` | integer | cents | `pots.ours.balanceCents + pots.theirs.balanceCents`. | `104000` |
 | `combined` | Flows | | Both sub-pots added together, field by field. Has no `balanceCents`; use `totalCents`. | |
 | `pots` | object | | Always has exactly the keys `ours` and `theirs`, even when a sub-pot has no entries. | |
-| `pots.ours` | SubPot | | "Door ons gespaard". | |
+| `pots.ours` | SubPot | | Saved by us, the parents. | |
 | `pots.theirs` | SubPot | | "Eigen geld". | |
 | `bank` | Bank | | Reconciliation against the balance reported by the bank. | |
 | `lastEntry` | LastEntry or `null` | | The most recent ledger entry across both sub-pots; `null` when the kid has no entries. | |
@@ -414,7 +414,7 @@ There is deliberately no description or id.
 
 ### GET /kids/{slug}/ours and GET /kids/{slug}/theirs
 
-Scope: `kids:read`. A single sub-pot: `ours` is "door ons gespaard", `theirs` is "eigen geld".
+Scope: `kids:read`. A single sub-pot: `ours` is the money saved by us, the parents; `theirs` is the kid's own money.
 The body is the SubPot object (see the table above) with `slug`, `name` and `generatedAt` added
 at the top level.
 
@@ -936,10 +936,10 @@ that is neither in the years list nor has periods; `403 insufficient_scope` with
 
 Every kid's money is split by who contributed it:
 
-| Dutch term | Meaning | API owner / key |
+| App label | Meaning | API owner / key |
 |---|---|---|
-| **eigen geld** | The kid's own money (pocket money, gifts) | `theirs` |
-| **door ons gespaard** | Saved by us, the parents | `ours` |
+| **Theirs** (Dutch UI: "eigen geld") | The kid's own money (pocket money, gifts) | `theirs` |
+| **Ours** (Dutch UI: "door ons gespaard") | Saved by us, the parents | `ours` |
 
 The kid's total is the sum of both.
 
