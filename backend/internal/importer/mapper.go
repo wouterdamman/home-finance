@@ -144,7 +144,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		}
 		rep.ResetCounts = counts
 	} else if opts.Wipe {
-		if err := wipe(ctx, dbTx, opts.Year, linkSafe); err != nil {
+		if err := wipe(ctx, dbTx, opts.Year, linkSafe, withdrawalSection); err != nil {
 			return nil, fmt.Errorf("wipe: %w", err)
 		}
 	}
@@ -982,42 +982,72 @@ func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int
 // transaction_id, to the savings deposit linked to each one. The import
 // restores those links only for months in linkSafe (the workbook states their
 // destinations), so a linked transaction in any other month refuses the wipe.
-func wipe(ctx context.Context, dbTx dbtx, year int, linkSafe map[int]bool) error {
-	rows, err := dbTx.Query(ctx,
+// Booked pot and kid withdrawals carry period_id and cascade the same way. The
+// import restores them only for months whose sheet has a withdrawals section
+// (withdrawalSection), so a withdrawal in any other month, including a month that
+// exists in the database but not in the workbook, refuses the wipe as well.
+func wipe(ctx context.Context, dbTx dbtx, year int, linkSafe, withdrawalSection map[int]bool) error {
+	linked, err := periodMonths(ctx, dbTx, year,
 		`SELECT DISTINCT p.month FROM transactions t JOIN periods p ON p.id = t.period_id
 		 WHERE p.year=$1 AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL)
-		 ORDER BY p.month`, year)
+		 ORDER BY p.month`)
 	if err != nil {
 		return fmt.Errorf("check linked transactions: %w", err)
 	}
-	var unsafe []int
+	for _, month := range linked {
+		if !linkSafe[month] {
+			return &ValidationError{Month: month,
+				Message: fmt.Sprintf("year %d has transactions linked to savings pots/kids in a month this workbook does not state their destinations for; re-importing would remove those deposits", year)}
+		}
+	}
+
+	withdrawn, err := periodMonths(ctx, dbTx, year,
+		`SELECT DISTINCT p.month FROM periods p
+		 WHERE p.year=$1 AND (
+		   EXISTS (SELECT 1 FROM pot_ledger pl WHERE pl.period_id=p.id AND pl.entry_type='withdrawal')
+		   OR EXISTS (SELECT 1 FROM kid_savings_ledger kl WHERE kl.period_id=p.id AND kl.entry_type='withdrawal'))
+		 ORDER BY p.month`)
+	if err != nil {
+		return fmt.Errorf("check booked withdrawals: %w", err)
+	}
+	for _, month := range withdrawn {
+		if !withdrawalSection[month] {
+			return &ValidationError{Month: month,
+				Message: fmt.Sprintf("year %d has savings withdrawals booked in a month this workbook has no withdrawals section for; re-importing would remove those withdrawals", year)}
+		}
+	}
+
+	_, err = dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
+	return err
+}
+
+// periodMonths runs a query that selects one month number per row and takes the
+// year as its only parameter.
+func periodMonths(ctx context.Context, dbTx dbtx, year int, query string) ([]int, error) {
+	rows, err := dbTx.Query(ctx, query, year)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var months []int
 	for rows.Next() {
 		var month int
 		if err := rows.Scan(&month); err != nil {
-			rows.Close()
-			return fmt.Errorf("check linked transactions: %w", err)
+			return nil, err
 		}
-		if !linkSafe[month] {
-			unsafe = append(unsafe, month)
-		}
+		months = append(months, month)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("check linked transactions: %w", err)
-	}
-	if len(unsafe) > 0 {
-		return &ValidationError{Month: unsafe[0],
-			Message: fmt.Sprintf("year %d has transactions linked to savings pots/kids in a month this workbook does not state their destinations for; re-importing would remove those deposits", year)}
-	}
-	_, err = dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
-	return err
+	return months, rows.Err()
 }
 
 // resetCountTables are counted before the wipe so the audit record can state the
 // real blast radius: nothing here is scoped to a year, which the audit row
 // previously implied, and the four explicit deletes cascade into nine further
-// tables. Untouched by a reset: kids, kid_savings_ledger (except rows linked to a transaction, which go with it), years, locked_years,
-// users, audit_log, audit_log_export_state, sessions.
+// tables. Untouched by a reset: kids, years, locked_years, users, audit_log,
+// audit_log_export_state, sessions, and any kid_savings_ledger or pot_ledger row
+// with neither a period_id nor a transaction_id. Rows with a period_id (booked
+// withdrawals) or a transaction_id (linked deposits) go with their period or
+// transaction.
 var resetCountTables = []string{
 	"periods", "income_entries", "income_transactions", "budget_lines",
 	"transactions", "pot_splits", "pot_ledger", "pots", "categories",
