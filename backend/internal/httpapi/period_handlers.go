@@ -1595,6 +1595,17 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status, "destination": view})
 }
 
+// sameDestinationColumns reports whether dest names the same pot, kid and owner
+// as the stored destination columns.
+func sameDestinationColumns(potID, kidID *int64, owner *string, dest *ledger.Destination) bool {
+	var dPot, dKid *int64
+	var dOwner *string
+	if dest != nil {
+		dPot, dKid, dOwner = dest.PotID, dest.KidID, dest.Owner
+	}
+	return samePtr(potID, dPot) && samePtr(kidID, dKid) && samePtr(owner, dOwner)
+}
+
 func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt64(r, "id")
 	if !ok {
@@ -1656,9 +1667,9 @@ func (s *Server) handleUpdateTransaction(w http.ResponseWriter, r *http.Request)
 		}
 		dest = parsed
 	}
-	// Only a destination sent in this request is validated; a kept one may
-	// have gone stale (pot archived) and must not block an amount edit.
-	if len(body.Destination) > 0 {
+	// Only a destination that differs from the stored one is validated; a kept
+	// one may have gone stale (pot archived) and must not block an amount edit.
+	if len(body.Destination) > 0 && !sameDestinationColumns(potID, kidID, owner, dest) {
 		if err := ledger.ValidateDestination(ctx, dbTx, dest); err != nil {
 			if destinationRefusal(w, err) {
 				return

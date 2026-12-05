@@ -225,13 +225,18 @@ func (s *Server) checkNoCoexistingBudgetLines(ctx context.Context, w http.Respon
 // validateSavingsPot checks a category's savings pot: only itemized categories
 // can route their transactions into a pot, and the pot must take deposits.
 // It writes its own error response and reports whether the caller may proceed.
-func (s *Server) validateSavingsPot(ctx context.Context, w http.ResponseWriter, isItemized bool, potID *int64) bool {
+func (s *Server) validateSavingsPot(ctx context.Context, w http.ResponseWriter, isItemized bool, potID *int64, unchanged bool) bool {
 	if potID == nil {
 		return true
 	}
 	if !isItemized {
 		Error(w, http.StatusBadRequest, "bad_request", "a savings pot can only be set on an itemized category")
 		return false
+	}
+	// A pot the category already points at is kept as stored. It may have been
+	// archived since, which must not block an unrelated edit such as a rename.
+	if unchanged {
+		return true
 	}
 	if err := ledger.ValidateDestination(ctx, s.pool, &ledger.Destination{PotID: potID}); err != nil {
 		if ledger.IsDestinationError(err) {
@@ -242,6 +247,14 @@ func (s *Server) validateSavingsPot(ctx context.Context, w http.ResponseWriter, 
 		return false
 	}
 	return true
+}
+
+// samePtr reports whether two optional values are both unset or both set to the same value.
+func samePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +277,7 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID) {
+	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID, false) {
 		return
 	}
 	// default_amount_cents is copied verbatim into budget_lines.amount_cents
@@ -318,7 +331,16 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	if !s.validateCategoryParent(r.Context(), w, &id, body.ParentID) {
 		return
 	}
-	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID) {
+	var storedPotID *int64
+	if err := s.pool.QueryRow(r.Context(), `SELECT savings_pot_id FROM categories WHERE id=$1`, id).Scan(&storedPotID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusNotFound, "not_found", "category not found")
+			return
+		}
+		dbError(w, "updateCategory lookup", err)
+		return
+	}
+	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID, samePtr(storedPotID, body.SavingsPotID)) {
 		return
 	}
 	tag, err := s.pool.Exec(r.Context(), `UPDATE categories SET name=$2,default_amount_cents=$3,is_itemized=$4,include_in_template=$5,parent_id=$6,autofill_actual=$7,savings_pot_id=$8 WHERE id=$1`, id, name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.ParentID, body.AutofillActual, body.SavingsPotID)
