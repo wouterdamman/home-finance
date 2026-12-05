@@ -364,6 +364,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 						Message: "has transactions linked to savings pots/kids; this workbook does not state their destinations, so re-importing would remove those deposits"}
 				}
 			}
+			// The cascade also removes deposits dated by their transactions, which
+			// can sit in another year that is locked.
+			depositYears, err := ledger.LinkedDepositYearsForTransactions(ctx, dbTx, periodID, sheetCatIDs)
+			if err != nil {
+				return nil, fmt.Errorf("month %d: check linked deposits: %w", monthNum, err)
+			}
+			if err := refuseLockedYears(ctx, dbTx, depositYears, monthNum, "",
+				"re-importing would remove a savings deposit dated in locked year %d"); err != nil {
+				return nil, err
+			}
 			if _, err := dbTx.Exec(ctx,
 				`DELETE FROM transactions WHERE period_id=$1 AND category_id = ANY($2)`,
 				periodID, sheetCatIDs); err != nil {
@@ -510,6 +520,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		// sheet without the section leaves them alone. Never creates a pot.
 		withdrawalsImported := 0
 		if withdrawalSection[monthNum] {
+			withdrawalYears, err := ledger.WithdrawalEntryYears(ctx, dbTx, periodID)
+			if err != nil {
+				return nil, fmt.Errorf("month %d: check withdrawals: %w", monthNum, err)
+			}
+			if err := refuseLockedYears(ctx, dbTx, withdrawalYears, monthNum, "",
+				"re-importing would remove a savings withdrawal dated in locked year %d"); err != nil {
+				return nil, err
+			}
 			if _, err := dbTx.Exec(ctx,
 				`DELETE FROM pot_ledger WHERE period_id=$1 AND entry_type='withdrawal'`, periodID); err != nil {
 				return nil, fmt.Errorf("month %d: clear withdrawals: %w", monthNum, err)
@@ -522,6 +540,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 				entryDate := w.Date
 				if entryDate == "" {
 					entryDate = firstOfMonth(opts.Year, monthNum)
+				}
+				if err := refuseLockedWithdrawal(ctx, dbTx, monthNum, w.Description, entryDate); err != nil {
+					return nil, err
 				}
 				if w.KidName != "" {
 					// A kid withdrawal goes back to a kid that already exists; the
@@ -616,6 +637,32 @@ func yearIsLocked(ctx context.Context, dbTx dbtx, year int) (bool, error) {
 	var locked bool
 	err := dbTx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locked_years WHERE year=$1)`, year).Scan(&locked)
 	return locked, err
+}
+
+// refuseLockedYears returns a ValidationError when any of years is locked. The
+// message is a format with one %d for the locked year. Every import write or
+// delete that adds or removes a ledger row dated in one of these years goes
+// through here: the locked-year rule covers savings rows by their own date, not
+// only by the period they hang off.
+func refuseLockedYears(ctx context.Context, dbTx dbtx, years []int, month int, reference, message string) error {
+	locked, err := ledger.FirstLockedYear(ctx, dbTx, years)
+	if err != nil {
+		return fmt.Errorf("check locked years: %w", err)
+	}
+	if locked == 0 {
+		return nil
+	}
+	return &ValidationError{Month: month, Reference: reference, Message: fmt.Sprintf(message, locked)}
+}
+
+// refuseLockedWithdrawal guards a withdrawal insert by its own entry date.
+func refuseLockedWithdrawal(ctx context.Context, dbTx dbtx, month int, description, date string) error {
+	entry, err := time.Parse(time.DateOnly, date)
+	if err != nil {
+		return &ValidationError{Month: month, Reference: description, Message: "withdrawal date is not a valid date"}
+	}
+	return refuseLockedYears(ctx, dbTx, []int{entry.Year()}, month, description,
+		"savings withdrawal is dated in locked year %d")
 }
 
 // closedMonths returns which of months already have a closed period. One
@@ -1017,8 +1064,45 @@ func wipe(ctx context.Context, dbTx dbtx, year int, linkSafe, withdrawalSection 
 		}
 	}
 
+	periodIDs, err := periodIDsOf(ctx, dbTx, `SELECT id FROM periods WHERE year=$1`, year)
+	if err != nil {
+		return fmt.Errorf("list periods: %w", err)
+	}
+	if err := refuseCascadeIntoLockedYears(ctx, dbTx, periodIDs,
+		"the wipe would remove savings rows dated in locked year %d"); err != nil {
+		return err
+	}
+
 	_, err = dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
 	return err
+}
+
+// refuseCascadeIntoLockedYears refuses a delete of periods when the pot and kid
+// rows that the cascade takes with them include one dated in a locked year.
+func refuseCascadeIntoLockedYears(ctx context.Context, dbTx dbtx, periodIDs []int64, message string) error {
+	years, err := ledger.PeriodCascadeEntryYears(ctx, dbTx, periodIDs)
+	if err != nil {
+		return fmt.Errorf("check cascaded savings rows: %w", err)
+	}
+	return refuseLockedYears(ctx, dbTx, years, 0, "", message)
+}
+
+// periodIDsOf runs a query that selects period ids.
+func periodIDsOf(ctx context.Context, dbTx dbtx, query string, args ...any) ([]int64, error) {
+	rows, err := dbTx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // periodMonths runs a query that selects one month number per row and takes the
@@ -1071,6 +1155,14 @@ func resetMasterdata(ctx context.Context, dbTx dbtx) (map[string]int64, error) {
 			return nil, fmt.Errorf("count %s: %w", table, err)
 		}
 		counts[table] = n
+	}
+	allPeriodIDs, err := periodIDsOf(ctx, dbTx, `SELECT id FROM periods`)
+	if err != nil {
+		return nil, fmt.Errorf("list periods: %w", err)
+	}
+	if err := refuseCascadeIntoLockedYears(ctx, dbTx, allPeriodIDs,
+		"the reset would remove savings rows dated in locked year %d"); err != nil {
+		return nil, err
 	}
 	for _, table := range []string{"periods", "pots", "categories", "income_sources"} {
 		if _, err := dbTx.Exec(ctx, `DELETE FROM `+table); err != nil {

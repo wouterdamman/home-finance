@@ -998,6 +998,21 @@ func (s *Server) handleDeletePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The cascade also removes savings rows dated by this period's transactions
+	// and booked withdrawals; one dated in another year that is locked must hold.
+	cascadeYears, err := ledger.PeriodCascadeEntryYears(ctx, tx, []int64{id})
+	if err != nil {
+		dbError(w, "handleDeletePeriod cascade", err)
+		return
+	}
+	if lockedYear, err := ledger.FirstLockedYear(ctx, tx, cascadeYears); err != nil {
+		dbError(w, "handleDeletePeriod cascade lock", err)
+		return
+	} else if lockedYear != 0 {
+		Error(w, http.StatusConflict, "year_locked", "cannot delete: a savings row it would remove is dated in a locked year")
+		return
+	}
+
 	if _, err := tx.Exec(ctx, `DELETE FROM periods WHERE id=$1`, id); err != nil {
 		dbError(w, "handleDeletePeriod", err)
 		return
