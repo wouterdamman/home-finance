@@ -3114,7 +3114,7 @@ paths:
     post:
       operationId: createKidLedgerEntry
       tags: [Kids]
-      summary: "Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. Manual deposits are refused (400 deposit_via_month): kid deposits are entered as transactions in the month. A withdrawal may carry periodId to book it into that month. The response carries the resolved entryDate - today's date when the request omitted it. Interest must be positive. An opening_balance can only be created while the kid has no savings ledger rows (409 opening_balance_exists)."
+      summary: "Adds a ledger entry to a kid. Withdrawal amounts are coerced negative. Manual deposits are refused (400 deposit_via_month): kid deposits are entered as transactions in the month. A withdrawal may carry periodId to book it into that month. The response carries the resolved entryDate - today's date when the request omitted it. Interest must be positive. An opening_balance can only be created while the owner's sub-account (ours or theirs) has no savings ledger rows (409 opening_balance_exists); each owner gets its own opening balance."
       parameters:
         - $ref: "#/components/parameters/EntityId"
       requestBody:
@@ -3143,7 +3143,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: "`year_locked`: the entry's calendar year is locked. `opening_balance_exists`: an opening balance was requested but the kid already has savings ledger rows."
+          description: "`year_locked`: the entry's calendar year is locked. `opening_balance_exists`: an opening balance was requested but that owner's sub-account already has savings ledger rows."
           content:
             application/json:
               schema:

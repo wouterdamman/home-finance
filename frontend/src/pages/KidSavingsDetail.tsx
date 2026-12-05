@@ -41,7 +41,7 @@ const MANUAL_ENTRY_TYPES = ['deposit', 'withdrawal', 'interest', 'adjustment', '
 // Deposits are booked in the month (they arrive via a savings withdrawal there,
 // or a transaction), so new entries here never offer 'deposit'. Old manual
 // deposits stay in MANUAL_ENTRY_TYPES so they remain editable.
-// opening_balance is dropped from the form once the kid has entries (see bookableEntryTypes).
+// opening_balance is dropped from the form once the selected owner's sub-account has entries (see allowedEntryTypesFor).
 const NEW_ENTRY_TYPES = ['withdrawal', 'interest', 'adjustment', 'opening_balance']
 // Entries booked from a transaction belong to it; only manual entries are editable here,
 // and nothing booked into a closed month can change.
@@ -75,10 +75,11 @@ export default function KidSavingsDetail() {
 
   const [owner, setOwner] = useState<'ours' | 'theirs'>('ours')
   const [entryType, setEntryType] = useState<string | null>('withdrawal')
-  // Once the kid has entries an opening balance is no longer bookable: fall back to a withdrawal.
+  // Once the selected owner's sub-account has entries an opening balance is no longer bookable: fall back to a withdrawal.
   useEffect(() => {
-    if (ledger && ledger.length > 0) setEntryType((current) => (current === 'opening_balance' ? 'withdrawal' : current))
-  }, [ledger])
+    if (!ledger?.some((e) => e.owner === owner)) return
+    setEntryType((current) => (current === 'opening_balance' ? 'withdrawal' : current))
+  }, [ledger, owner])
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
   const [entryDate, setEntryDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
@@ -100,8 +101,10 @@ export default function KidSavingsDetail() {
   if (!balance) return <Alert color="yellow">{t('kids.notFound')}</Alert>
 
   const entries = ledger ?? []
-  // An opening balance can only start a kid with no entries at all (the server answers 409 otherwise).
-  const bookableEntryTypes = entries.length === 0 ? NEW_ENTRY_TYPES : NEW_ENTRY_TYPES.filter((v) => v !== 'opening_balance')
+  // An opening balance starts one owner's sub-account and only while that sub-account has no entries (the server answers 409 otherwise).
+  const allowedEntryTypesFor = (o: 'ours' | 'theirs') =>
+    entries.some((e) => e.owner === o) ? NEW_ENTRY_TYPES.filter((v) => v !== 'opening_balance') : NEW_ENTRY_TYPES
+  const bookableEntryTypes = allowedEntryTypesFor(owner)
   const diff = balance.reportedBalanceCents != null ? balance.reportedBalanceCents - balance.totalCents : null
   const chartData = entries.map((e) => ({
     date: e.entryDate ? dayjs(e.entryDate).format('DD-MM') : '',
@@ -193,7 +196,11 @@ export default function KidSavingsDetail() {
   const ownerControl = (
     <SegmentedControl
       value={owner}
-      onChange={(v) => setOwner(v as 'ours' | 'theirs')}
+      onChange={(v) => {
+        const next = v as 'ours' | 'theirs'
+        setOwner(next)
+        setEntryType((current) => (current && allowedEntryTypesFor(next).includes(current) ? current : 'withdrawal'))
+      }}
       data={[
         { label: t('kids.ours'), value: 'ours' },
         { label: t('kids.theirs'), value: 'theirs' },

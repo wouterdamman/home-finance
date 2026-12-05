@@ -289,12 +289,12 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 	}
 	if body.EntryType == "opening_balance" {
 		var hasRows bool
-		if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM kid_savings_ledger WHERE kid_id=$1)`, kidID).Scan(&hasRows); err != nil {
+		if err := s.pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM kid_savings_ledger WHERE kid_id=$1 AND owner=$2)`, kidID, body.Owner).Scan(&hasRows); err != nil {
 			dbError(w, "createKidLedgerEntry openingBalance", err)
 			return
 		}
 		if hasRows {
-			Error(w, http.StatusConflict, "opening_balance_exists", "an opening balance can only be entered while the kid has no savings entries")
+			Error(w, http.StatusConflict, "opening_balance_exists", "an opening balance can only be entered while this owner's sub-account has no savings entries")
 			return
 		}
 	}

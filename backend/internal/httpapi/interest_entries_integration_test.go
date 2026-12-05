@@ -172,7 +172,7 @@ func TestInterestEntriesOnKidAndOpeningBalanceRule(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	// A second opening balance is refused, whichever owner it is for.
+	// Ours already has interest, so an opening balance for ours is refused (theirs has its own rule).
 	resp = ieCreateEntry(c, kidPath, map[string]any{"owner": "ours", "entryType": "opening_balance", "amountCents": 1000, "entryDate": "2058-01-02"})
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("kid second opening balance: want 409, got %d", resp.StatusCode)
@@ -253,4 +253,59 @@ func TestOpeningBalanceRefusedAfterInterestOnKid(t *testing.T) {
 		t.Fatalf("opening balance after adjustment: want 409, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
+}
+
+// A kid has two sub-accounts, ours and theirs, and each takes its own opening
+// balance: a second one for the same owner is refused, not one per kid.
+func TestKidOpeningBalancePerOwner(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	sfx := strconv.FormatInt(time.Now().UnixNano(), 36)
+
+	kidID := tkInsertKid(t, pool, "ZTest Owner Opening Kid "+sfx, false)
+	kidPath := "/api/kids/" + strconv.FormatInt(kidID, 10) + "/entries"
+
+	resp := ieCreateEntry(c, kidPath, map[string]any{"owner": "ours", "entryType": "opening_balance", "amountCents": 50000, "entryDate": "2067-01-01"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("ours opening balance: want 201, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = ieCreateEntry(c, kidPath, map[string]any{"owner": "ours", "entryType": "opening_balance", "amountCents": 1000, "entryDate": "2067-01-02"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("second ours opening balance: want 409, got %d", resp.StatusCode)
+	}
+	if code := errorCode(t, c, resp); code != "opening_balance_exists" {
+		t.Fatalf("second ours opening balance: code %q, want opening_balance_exists", code)
+	}
+
+	resp = ieCreateEntry(c, kidPath, map[string]any{"owner": "theirs", "entryType": "opening_balance", "amountCents": 30000, "entryDate": "2067-01-01"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("theirs opening balance after ours: want 201, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = c.do(http.MethodGet, "/api/kids/balances", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("kids/balances: want 200, got %d", resp.StatusCode)
+	}
+	var balances []struct {
+		KidID       int64 `json:"kidId"`
+		OursCents   int64 `json:"oursCents"`
+		TheirsCents int64 `json:"theirsCents"`
+	}
+	c.decode(resp, &balances)
+	var found bool
+	for _, k := range balances {
+		if k.KidID != kidID {
+			continue
+		}
+		found = true
+		if k.OursCents != 50000 || k.TheirsCents != 30000 {
+			t.Fatalf("kid balances: ours %d theirs %d, want 50000 and 30000", k.OursCents, k.TheirsCents)
+		}
+	}
+	if !found {
+		t.Fatal("test kid missing from kids/balances")
+	}
 }
