@@ -3927,7 +3927,7 @@ components:
           description: 0 when reached; otherwise ceil(remaining / max(monthsLeft, 1)) in cents. Null without a target date.
       required: [targetCents, targetDate, remainingCents, progressPercent, reached, monthsLeft, neededPerMonthCents]
 
-    PotSplit:
+    PotSplitShare:
       type: object
       description: "The pot's share of the monthly surplus. Reference period: the latest open period if the pot has a split row there; otherwise the latest period (any status) in which the pot has a split row. Present only when the pot has a split row in some period."
       properties:
@@ -4075,7 +4075,7 @@ components:
           description: Null when the pot has no target.
         split:
           allOf:
-            - $ref: "#/components/schemas/PotSplit"
+            - $ref: "#/components/schemas/PotSplitShare"
           nullable: true
           description: Null when the pot has no split row in any period.
         lastEntry:
@@ -4089,7 +4089,7 @@ components:
           description: Response time, RFC 3339 UTC.
       required: [slug, name, kind, balanceCents, flows, target, split, lastEntry, generatedAt]
 
-    Period:
+    KidPeriod:
       type: object
       description: Flows within one calendar month or year in Europe/Amsterdam, matched on the ledger entry date. Opening balances are excluded.
       properties:
@@ -4140,9 +4140,9 @@ components:
           format: int64
           description: Sum of all interest (positive).
         thisMonth:
-          $ref: "#/components/schemas/Period"
+          $ref: "#/components/schemas/KidPeriod"
         thisYear:
-          $ref: "#/components/schemas/Period"
+          $ref: "#/components/schemas/KidPeriod"
       required: [openingBalanceCents, depositsCents, withdrawalsCents, adjustmentsCents, interestCents, thisMonth, thisYear]
 
     LastEntry:
