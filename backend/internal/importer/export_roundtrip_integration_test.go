@@ -31,7 +31,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
 		lang string
 		year int
-	}{{"en", 2053}, {"nl", 2065}} {
+	}{{"en", 2053}, {"nl", 2066}} {
 		t.Run(tc.lang, func(t *testing.T) {
 			runExportImportRoundTrip(t, tc.lang, tc.year)
 		})
