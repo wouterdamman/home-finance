@@ -117,8 +117,12 @@ type IncomeTxRow struct {
 type WithdrawalRow struct {
 	// Date is YYYY-MM-DD, or empty when the cell was blank or unreadable (the
 	// mapper then uses the first day of the month).
-	Date        string
+	Date string
+	// PotName is set for a pot withdrawal; KidName (and KidOwner, ours|theirs)
+	// for a kid withdrawal. Exactly one of the two is set.
 	PotName     string
+	KidName     string
+	KidOwner    string
 	Description string
 	AmountCents int64
 }

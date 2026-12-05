@@ -20,7 +20,7 @@ type Querier interface {
 
 // PeriodTotals returns the effective income and expense totals of one period,
 // computed with domain.EffectiveIncomeCentsSQL / domain.EffectiveExpenseCentsSQL,
-// and the savings withdrawals booked into it (domain.BookedWithdrawalCentsSQL).
+// and the savings withdrawals booked into it (domain.BookedWithdrawalsForPeriodSQL).
 // Surplus is domain.ComputeSurplus(income, expense, withdrawals).
 func PeriodTotals(ctx context.Context, q Querier, periodID int64) (incomeCents, expenseCents, withdrawalCents int64, err error) {
 	if err := q.QueryRow(ctx, `SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=$1`, periodID).Scan(&incomeCents); err != nil {
@@ -29,7 +29,7 @@ func PeriodTotals(ctx context.Context, q Querier, periodID int64) (incomeCents, 
 	if err := q.QueryRow(ctx, `SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=$1`, periodID).Scan(&expenseCents); err != nil {
 		return 0, 0, 0, err
 	}
-	if err := q.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=$1`, periodID).Scan(&withdrawalCents); err != nil {
+	if err := q.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalsForPeriodSQL("$1"), periodID).Scan(&withdrawalCents); err != nil {
 		return 0, 0, 0, err
 	}
 	return incomeCents, expenseCents, withdrawalCents, nil

@@ -18,12 +18,25 @@ func ComputeSurplus(incomeCents, expenseCents, withdrawalCents int64) int64 {
 	return incomeCents - expenseCents + withdrawalCents
 }
 
-// BookedWithdrawalCentsSQL is the positive sum of savings withdrawals booked into
-// a period. It only counts entry_type='withdrawal' rows: allocation and
-// carryover_out rows also carry period_id, and must not be counted here.
-// Expects pot_ledger aliased as "pl", already restricted to the period(s) via
-// pl.period_id. pot_ledger stores withdrawals negative, hence the negation.
-const BookedWithdrawalCentsSQL = "COALESCE(-SUM(pl.amount_cents) FILTER (WHERE pl.entry_type='withdrawal'),0)"
+// BookedWithdrawalsForPeriodSQL is the single definition of "savings withdrawals
+// booked into a period": the positive sum of pot withdrawals and kid withdrawals
+// whose period_id is the given period. Only entry_type='withdrawal' rows count:
+// pot_ledger allocation/carryover_out rows also carry period_id and must not be
+// summed here. Both ledgers store withdrawals negative, hence the negation.
+//
+// periodExpr is a SQL expression for the period id (e.g. "$1" or "p.id"); the
+// result is a scalar expression, usable in a select list or a SELECT without FROM.
+func BookedWithdrawalsForPeriodSQL(periodExpr string) string {
+	return "((SELECT COALESCE(-SUM(pl.amount_cents),0) FROM pot_ledger pl WHERE pl.entry_type='withdrawal' AND pl.period_id=" + periodExpr + ")" +
+		" + (SELECT COALESCE(-SUM(kl.amount_cents),0) FROM kid_savings_ledger kl WHERE kl.entry_type='withdrawal' AND kl.period_id=" + periodExpr + "))"
+}
+
+// BookedWithdrawalsForYearSQL is BookedWithdrawalsForPeriodSQL summed over every
+// period of one year. yearExpr is a SQL expression for the year (e.g. "y.year").
+func BookedWithdrawalsForYearSQL(yearExpr string) string {
+	return "((SELECT COALESCE(-SUM(pl.amount_cents),0) FROM pot_ledger pl JOIN periods p ON p.id=pl.period_id WHERE pl.entry_type='withdrawal' AND p.year=" + yearExpr + ")" +
+		" + (SELECT COALESCE(-SUM(kl.amount_cents),0) FROM kid_savings_ledger kl JOIN periods p ON p.id=kl.period_id WHERE kl.entry_type='withdrawal' AND p.year=" + yearExpr + "))"
+}
 
 // EffectiveIncomeCentsSQL and EffectiveExpenseCentsSQL are the correlated-subquery
 // snippets for a period's effective income/expense total. Itemized income sources

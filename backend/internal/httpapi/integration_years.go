@@ -70,7 +70,7 @@ func (s *Server) queryYearTotals(ctx context.Context, only *int) ([]yearTotals, 
 		  SELECT p.year, p.status,
 		    (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id) AS inc,
 		    (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id) AS exp,
-		    (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=p.id) AS wd
+		    `+domain.BookedWithdrawalsForPeriodSQL("p.id")+` AS wd
 		  FROM periods p WHERE ($1::int IS NULL OR p.year=$1)
 		)
 		SELECT ys.year,

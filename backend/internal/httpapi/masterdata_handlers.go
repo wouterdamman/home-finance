@@ -954,8 +954,9 @@ func (s *Server) handleCreatePotEntry(w http.ResponseWriter, r *http.Request) {
 	s.insertPotEntry(w, r, potID, body.EntryType, body.AmountCents, body.Description, body.EntryDate, body.PeriodID)
 }
 
-// handleCreateSavingsWithdrawal books a savings withdrawal into a period. Its
-// amount counts toward that month's surplus (see domain.ComputeSurplus).
+// handleCreateSavingsWithdrawal books a savings withdrawal into a period. The
+// body names either a pot (potId) or a kid account (kidId + owner). Its amount
+// counts toward that month's surplus (see domain.BookedWithdrawalsForPeriodSQL).
 func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Request) {
 	periodID, ok := pathInt64(r, "id")
 	if !ok {
@@ -963,7 +964,9 @@ func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var body struct {
-		PotID       int64   `json:"potId"`
+		PotID       *int64  `json:"potId"`
+		KidID       *int64  `json:"kidId"`
+		Owner       string  `json:"owner"`
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		EntryDate   *string `json:"entryDate"`
@@ -972,7 +975,15 @@ func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Re
 		badRequest(w, err)
 		return
 	}
-	if body.PotID <= 0 {
+	if (body.PotID == nil) == (body.KidID == nil) {
+		Error(w, http.StatusBadRequest, "bad_request", "exactly one of potId or kidId is required")
+		return
+	}
+	if body.KidID != nil && body.Owner != "ours" && body.Owner != "theirs" {
+		Error(w, http.StatusBadRequest, "bad_request", "owner must be ours or theirs")
+		return
+	}
+	if body.PotID != nil && *body.PotID <= 0 {
 		Error(w, http.StatusBadRequest, "bad_request", "potId is required")
 		return
 	}
@@ -984,7 +995,11 @@ func (s *Server) handleCreateSavingsWithdrawal(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, "bad_request", "entryDate is required")
 		return
 	}
-	s.insertPotEntry(w, r, body.PotID, "withdrawal", -body.AmountCents, body.Description, body.EntryDate, &periodID)
+	if body.KidID != nil {
+		s.insertKidWithdrawal(w, r, *body.KidID, body.Owner, body.AmountCents, body.Description, *body.EntryDate, periodID)
+		return
+	}
+	s.insertPotEntry(w, r, *body.PotID, "withdrawal", -body.AmountCents, body.Description, body.EntryDate, &periodID)
 }
 
 // insertPotEntry writes one pot_ledger row and answers 201, or writes the error

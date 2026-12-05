@@ -227,7 +227,7 @@ func (s *Server) handleListPeriods(w http.ResponseWriter, r *http.Request) {
 		SELECT p.id, p.year, p.month, p.status, p.closed_at,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id = ie.source_id WHERE ie.period_id = p.id),
 		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id = p.id),
-		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
+		  `+domain.BookedWithdrawalsForPeriodSQL("p.id")+`
 		FROM periods p WHERE p.year = $1 ORDER BY p.month`, year)
 	if err != nil {
 		dbError(w, "handleListPeriods", err)
@@ -466,7 +466,7 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 	}
 
 	var withdrawalsTotal int64
-	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=$1`, id).Scan(&withdrawalsTotal); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalsForPeriodSQL("$1"), id).Scan(&withdrawalsTotal); err != nil {
 		dbError(w, "handleGetPeriodOverview withdrawals", err)
 		return
 	}
@@ -534,26 +534,42 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// savingsWithdrawal is a pot withdrawal booked into a period. AmountCents is
-// positive here; pot_ledger stores it negative.
+// savingsWithdrawal is a savings withdrawal booked into a period: a pot withdrawal
+// (Kind "pot") or a kid withdrawal (Kind "kid", with the kid's owner). The
+// fields of the other kind are null. AmountCents is positive here; the ledgers
+// store it negative.
 type savingsWithdrawal struct {
-	ID          int64  `json:"id"`
-	PotID       int64  `json:"potId"`
-	PotName     string `json:"potName"`
-	AmountCents int64  `json:"amountCents"`
-	Description string `json:"description"`
-	EntryDate   string `json:"entryDate"`
+	ID          int64   `json:"id"`
+	Kind        string  `json:"kind"`
+	PotID       *int64  `json:"potId"`
+	PotName     *string `json:"potName"`
+	KidID       *int64  `json:"kidId"`
+	KidName     *string `json:"kidName"`
+	Owner       *string `json:"owner"`
+	AmountCents int64   `json:"amountCents"`
+	Description string  `json:"description"`
+	EntryDate   string  `json:"entryDate"`
 }
 
-// bookedWithdrawals lists the savings withdrawals booked into a period, oldest first.
+// bookedWithdrawals lists the savings withdrawals booked into a period, pot and
+// kid rows together, oldest first.
 func bookedWithdrawals(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, periodID int64) ([]savingsWithdrawal, error) {
 	rows, err := q.Query(ctx, `
-		SELECT pl.id, pl.pot_id, pt.name, -pl.amount_cents, pl.description, pl.entry_date
-		FROM pot_ledger pl JOIN pots pt ON pt.id=pl.pot_id
-		WHERE pl.period_id=$1 AND pl.entry_type='withdrawal'
-		ORDER BY pl.entry_date, pl.id`, periodID)
+		SELECT u.id, u.kind, u.pot_id, u.pot_name, u.kid_id, u.kid_name, u.owner, u.amount_cents, u.description, u.entry_date
+		FROM (
+		  SELECT pl.id, 'pot' AS kind, pl.pot_id, pt.name AS pot_name, NULL::bigint AS kid_id, NULL::text AS kid_name, NULL::text AS owner,
+		    -pl.amount_cents AS amount_cents, pl.description, pl.entry_date
+		  FROM pot_ledger pl JOIN pots pt ON pt.id=pl.pot_id
+		  WHERE pl.period_id=$1 AND pl.entry_type='withdrawal'
+		  UNION ALL
+		  SELECT kl.id, 'kid', NULL::bigint, NULL::text, kl.kid_id, k.name, kl.owner,
+		    -kl.amount_cents, kl.description, kl.entry_date
+		  FROM kid_savings_ledger kl JOIN kids k ON k.id=kl.kid_id
+		  WHERE kl.period_id=$1 AND kl.entry_type='withdrawal'
+		) u
+		ORDER BY u.entry_date, u.kind, u.id`, periodID)
 	if err != nil {
 		return nil, err
 	}
@@ -562,7 +578,7 @@ func bookedWithdrawals(ctx context.Context, q interface {
 	for rows.Next() {
 		var sw savingsWithdrawal
 		var d time.Time
-		if err := rows.Scan(&sw.ID, &sw.PotID, &sw.PotName, &sw.AmountCents, &sw.Description, &d); err != nil {
+		if err := rows.Scan(&sw.ID, &sw.Kind, &sw.PotID, &sw.PotName, &sw.KidID, &sw.KidName, &sw.Owner, &sw.AmountCents, &sw.Description, &d); err != nil {
 			return nil, err
 		}
 		sw.EntryDate = d.Format("2006-01-02")
@@ -2446,7 +2462,7 @@ func (s *Server) handleYearSummary(w http.ResponseWriter, r *http.Request) {
 		SELECT p.month, p.id, p.status,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
 		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
-		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
+		  `+domain.BookedWithdrawalsForPeriodSQL("p.id")+`
 		FROM periods p WHERE p.year=$1 ORDER BY p.month`, year)
 	if err != nil {
 		dbError(w, "handleYearSummary months", err)
@@ -2554,10 +2570,7 @@ func (s *Server) handleTrendsYears(w http.ResponseWriter, r *http.Request) {
 		  FROM budget_lines bl
 		  JOIN periods p ON p.id=bl.period_id
 		  WHERE p.year=y.year),
-		  (SELECT `+domain.BookedWithdrawalCentsSQL+`
-		  FROM pot_ledger pl
-		  JOIN periods p ON p.id=pl.period_id
-		  WHERE p.year=y.year)
+		  `+domain.BookedWithdrawalsForYearSQL("y.year")+`
 		FROM years y ORDER BY y.year`)
 	if err != nil {
 		dbError(w, "handleTrendsYears", err)
@@ -2597,7 +2610,7 @@ func (s *Server) handleTrendsMonthlyTotals(w http.ResponseWriter, r *http.Reques
 		SELECT p.year, p.month,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
 		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
-		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id = p.id)
+		  `+domain.BookedWithdrawalsForPeriodSQL("p.id")+`
 		FROM periods p ORDER BY p.year, p.month`)
 	if err != nil {
 		dbError(w, "handleTrendsMonthlyTotals", err)

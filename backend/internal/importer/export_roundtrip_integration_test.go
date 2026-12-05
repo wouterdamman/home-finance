@@ -90,8 +90,9 @@ func TestExportImportRoundTrip(t *testing.T) {
 	exec(`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date) VALUES ($1,$2,-5000,'Retour','2053-07-10')`, periodID, trackedID)
 
 	// A booked savings withdrawal sits in the exported Opnames section. The
-	// importer does not read that section back, so it must neither become a
-	// transaction nor disturb the totals; it survives a reimport without wipe.
+	// importer reads that section back as the month's withdrawals: it must
+	// neither become a transaction nor disturb the totals, and a reimport
+	// without wipe leaves exactly one row.
 	potID := scanID(`INSERT INTO pots (name, kind, sort_order) VALUES ($1,'normal',0) RETURNING id`, savingsPot)
 	exec(`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date) VALUES ($1,$2,'withdrawal',-50000,'ZTest booked','2053-07-12')`, potID, periodID)
 

@@ -763,7 +763,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/periods/current"
 | `isCurrentMonth` | boolean | | `true` when the period is the current calendar month in Europe/Amsterdam. `false` means `/periods/current` fell back to another period. | `true` |
 | `incomeCents` | integer | cents | Effective income of the month. See [Effective totals](#effective-totals). | `485000` |
 | `expenseCents` | integer | cents | Effective expenses of the month. | `312500` |
-| `withdrawalsCents` | integer | cents | Savings withdrawals booked into the month in the app (positive). Zero for most months. | `0` |
+| `withdrawalsCents` | integer | cents | Pot and kid savings withdrawals booked into the month in the app (positive). Zero for most months. | `0` |
 | `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `172500` |
 | `generatedAt` | string | RFC 3339, UTC | When the server built the response. | `"2026-11-08T14:30:12Z"` |
 
@@ -864,7 +864,7 @@ curl -s -H "Authorization: Bearer $TOKEN" "$BASE/years"
 | `periodsClosed` | integer | | Number of closed month periods in the year. | `10` |
 | `incomeCents` | integer | cents | Effective income summed over all the year's periods, open ones included. | `5310000` |
 | `expenseCents` | integer | cents | Effective expenses summed over all the year's periods. | `4688750` |
-| `withdrawalsCents` | integer | cents | Savings withdrawals booked into the year's periods, summed. | `0` |
+| `withdrawalsCents` | integer | cents | Pot and kid savings withdrawals booked into the year's periods, summed. | `0` |
 | `surplusCents` | integer | cents | `incomeCents - expenseCents + withdrawalsCents`. **Can be negative.** | `621250` |
 | `averageMonthlySurplusCents` | integer | cents | `surplusCents / (periodsOpen + periodsClosed)`, rounded half away from zero; `0` with no periods. See [Year totals](#year-totals). | `56477` |
 

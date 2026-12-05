@@ -131,6 +131,8 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 	// Column indexes of the optional columns, -1 when the sheet lacks them.
 	txStatusCol, txPotCol, txKidCol, txOwnerCol := -1, -1, -1, -1
 	incomeTxStatusCol := -1
+	// Kind/Eigenaar columns of the "Opnames spaargeld" section (absent in older exports).
+	wdKidCol, wdOwnerCol := -1, -1
 
 	col := func(row []string, i int) string {
 		if i < 0 {
@@ -233,6 +235,9 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 					c.hasLinkColumns = txPotCol >= 0 && txKidCol >= 0
 				case modeIncomeTx:
 					incomeTxStatusCol = findColumn(headers, "status")
+				case modeWithdrawal:
+					wdKidCol = findColumn(headers, "kind", "kid")
+					wdOwnerCol = findColumn(headers, "eigenaar", "owner")
 				}
 				continue
 			}
@@ -324,15 +329,20 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 
 		case modeWithdrawal:
 			pot, desc, amt := col(row, 1), col(row, 2), col(row, 3)
-			if a == "" && pot == "" && amt == "" {
+			kid, ownerRaw := col(row, wdKidCol), col(row, wdOwnerCol)
+			if a == "" && pot == "" && kid == "" && amt == "" {
 				continue
 			}
 			cents, ok := amount(amt, "D", rowNum)
 			if !ok {
 				continue
 			}
-			if pot == "" {
-				problem("B", rowNum, "withdrawal row has no savings pot, skipped")
+			if pot == "" && kid == "" {
+				problem("B", rowNum, "withdrawal row has no savings pot or kid, skipped")
+				continue
+			}
+			if pot != "" && kid != "" {
+				problem("B", rowNum, "withdrawal row names both a savings pot and a kid, skipped")
 				continue
 			}
 			if cents <= 0 {
@@ -349,6 +359,8 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 			c.withdrawals = append(c.withdrawals, WithdrawalRow{
 				Date:        date,
 				PotName:     unescapeExportCell(pot),
+				KidName:     unescapeExportCell(kid),
+				KidOwner:    normalizeOwner(ownerRaw),
 				Description: unescapeExportCell(desc),
 				AmountCents: cents,
 			})

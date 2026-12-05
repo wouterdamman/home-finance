@@ -514,7 +514,41 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 				`DELETE FROM pot_ledger WHERE period_id=$1 AND entry_type='withdrawal'`, periodID); err != nil {
 				return nil, fmt.Errorf("month %d: clear withdrawals: %w", monthNum, err)
 			}
+			if _, err := dbTx.Exec(ctx,
+				`DELETE FROM kid_savings_ledger WHERE period_id=$1 AND entry_type='withdrawal'`, periodID); err != nil {
+				return nil, fmt.Errorf("month %d: clear kid withdrawals: %w", monthNum, err)
+			}
 			for _, w := range withdrawals[monthNum] {
+				entryDate := w.Date
+				if entryDate == "" {
+					entryDate = firstOfMonth(opts.Year, monthNum)
+				}
+				if w.KidName != "" {
+					// A kid withdrawal goes back to a kid that already exists; the
+					// import never creates kids.
+					if w.KidOwner != "ours" && w.KidOwner != "theirs" {
+						rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: kid withdrawal %q skipped: owner must be ons or kind",
+							opts.Year, monthNum, w.Description))
+						continue
+					}
+					kidID, found, err := lookupKid(ctx, dbTx, w.KidName)
+					if err != nil {
+						return nil, fmt.Errorf("month %d: look up kid %q: %w", monthNum, w.KidName, err)
+					}
+					if !found {
+						rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: kid withdrawal %q skipped: no kid %q (it is archived or missing)",
+							opts.Year, monthNum, w.Description, w.KidName))
+						continue
+					}
+					if _, err := dbTx.Exec(ctx,
+						`INSERT INTO kid_savings_ledger (kid_id, owner, period_id, entry_type, amount_cents, description, entry_date)
+						 VALUES ($1, $2, $3, 'withdrawal', $4, $5, $6)`,
+						kidID, w.KidOwner, periodID, -w.AmountCents, w.Description, entryDate); err != nil {
+						return nil, fmt.Errorf("month %d: insert kid withdrawal for %q: %w", monthNum, w.KidName, err)
+					}
+					withdrawalsImported++
+					continue
+				}
 				potID, found, err := lookupSavingsPot(ctx, dbTx, w.PotName)
 				if err != nil {
 					return nil, fmt.Errorf("month %d: look up savings pot %q: %w", monthNum, w.PotName, err)
@@ -523,10 +557,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 					rep.Problems = append(rep.Problems, fmt.Sprintf("%04d-%02d: savings withdrawal %q skipped: no savings pot %q (it is archived, a carryover pot, or missing)",
 						opts.Year, monthNum, w.Description, w.PotName))
 					continue
-				}
-				entryDate := w.Date
-				if entryDate == "" {
-					entryDate = firstOfMonth(opts.Year, monthNum)
 				}
 				if _, err := dbTx.Exec(ctx,
 					`INSERT INTO pot_ledger (pot_id, period_id, entry_type, amount_cents, description, entry_date)

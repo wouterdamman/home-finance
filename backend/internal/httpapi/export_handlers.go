@@ -276,14 +276,14 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	row += 2
 
 	// ── Savings withdrawals booked into this month ───────────
-	// Counted in Surplus below. The importer ignores this section (it sits
-	// outside the sections parseExportSheet reads), so a reimport never turns
-	// these rows into transactions or income.
+	// Counted in Surplus below. The importer reads this section back as the
+	// month's booked withdrawals (pot and kid rows, Kind/Eigenaar columns); it
+	// never turns these rows into transactions or income.
 	withdrawals, err := bookedWithdrawals(ctx, s.pool, periodID)
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=$1`, periodID).Scan(&withdrawalTotal); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT `+domain.BookedWithdrawalsForPeriodSQL("$1"), periodID).Scan(&withdrawalTotal); err != nil {
 		return 0, 0, 0, err
 	}
 	cw.SetCellValue(sheetName, cellRef("A", row), "Opnames spaargeld")
@@ -293,13 +293,21 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	cw.SetCellValue(sheetName, cellRef("B", row), "Spaarpot")
 	cw.SetCellValue(sheetName, cellRef("C", row), "Omschrijving")
 	cw.SetCellValue(sheetName, cellRef("D", row), "Bedrag")
-	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("D", row), headerStyle)
+	cw.SetCellValue(sheetName, cellRef("E", row), "Kind")
+	cw.SetCellValue(sheetName, cellRef("F", row), "Eigenaar")
+	cw.SetCellStyle(sheetName, cellRef("A", row), cellRef("F", row), headerStyle)
 	row++
 	for _, w := range withdrawals {
 		cw.SetCellValue(sheetName, cellRef("A", row), w.EntryDate)
-		cw.SetCellValue(sheetName, cellRef("B", row), sanitizeExportCell(w.PotName))
+		if w.PotName != nil {
+			cw.SetCellValue(sheetName, cellRef("B", row), sanitizeExportCell(*w.PotName))
+		}
 		cw.SetCellValue(sheetName, cellRef("C", row), sanitizeExportCell(w.Description))
 		cw.SetCellValue(sheetName, cellRef("D", row), float64(w.AmountCents)/100)
+		if w.KidName != nil && w.Owner != nil {
+			cw.SetCellValue(sheetName, cellRef("E", row), sanitizeExportCell(*w.KidName))
+			cw.SetCellValue(sheetName, cellRef("F", row), exportOwnerLabel(*w.Owner))
+		}
 		row++
 	}
 	cw.SetCellValue(sheetName, cellRef("A", row), "Totaal opnames")

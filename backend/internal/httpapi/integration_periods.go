@@ -81,7 +81,7 @@ func (s *Server) queryPeriodTotals(ctx context.Context, year, month int, now tim
 		SELECT p.status, p.closed_at,
 		  (SELECT `+domain.EffectiveIncomeCentsSQL+` FROM income_entries ie LEFT JOIN income_sources isrc ON isrc.id=ie.source_id WHERE ie.period_id=p.id),
 		  (SELECT `+domain.EffectiveExpenseCentsSQL+` FROM budget_lines bl WHERE bl.period_id=p.id),
-		  (SELECT `+domain.BookedWithdrawalCentsSQL+` FROM pot_ledger pl WHERE pl.period_id=p.id)
+		  `+domain.BookedWithdrawalsForPeriodSQL("p.id")+`
 		FROM periods p WHERE p.year=$1 AND p.month=$2`, year, month).
 		Scan(&pt.Status, &pt.ClosedAt, &pt.IncomeCents, &pt.ExpenseCents, &pt.WithdrawalsCents)
 	if errors.Is(err, pgx.ErrNoRows) {
