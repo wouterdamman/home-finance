@@ -280,6 +280,19 @@ func (s *Server) handleCreateKidLedgerEntry(w http.ResponseWriter, r *http.Reque
 			Error(w, http.StatusBadRequest, "bad_request", "periodId is only allowed for withdrawals")
 			return
 		}
+		var archived bool
+		if err := s.pool.QueryRow(r.Context(), `SELECT archived_at IS NOT NULL FROM kids WHERE id=$1`, kidID).Scan(&archived); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				Error(w, http.StatusNotFound, "not_found", "kid not found")
+				return
+			}
+			dbError(w, "createKidLedgerEntry kid", err)
+			return
+		}
+		if archived {
+			Error(w, http.StatusConflict, "invalid_kid", "savings withdrawals need an active kid")
+			return
+		}
 		if !isPeriodWritable(r.Context(), s.pool, w, *body.PeriodID) {
 			return
 		}
