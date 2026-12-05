@@ -247,10 +247,13 @@ export interface TrendsPotBalancesPot {
 export interface TrendsPotBalancesEntry {
   year: number
   month: number
-  // All three keyed by pot id as a string.
+  // All keyed by pot id as a string.
   balances: Record<string, number>
+  // Includes interest.
   inflow: Record<string, number>
   outflow: Record<string, number>
+  // Interest only; already part of inflow.
+  interest: Record<string, number>
 }
 
 export interface TrendsPotBalances {

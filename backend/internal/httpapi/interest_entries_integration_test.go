@@ -98,6 +98,9 @@ func TestInterestEntriesOnPot(t *testing.T) {
 		if got := e.Inflow[potKey]; got != 1500 {
 			t.Errorf("2058-12 inflow for pot = %d, want 1500 (interest is inflow)", got)
 		}
+		if got := e.Interest[potKey]; got != 1500 {
+			t.Errorf("2058-12 interest for pot = %d, want 1500 (reported separately too)", got)
+		}
 		if got := e.Outflow[potKey]; got != 0 {
 			t.Errorf("2058-12 outflow for pot = %d, want 0", got)
 		}

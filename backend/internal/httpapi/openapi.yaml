@@ -5323,17 +5323,23 @@ components:
                   format: int64
               inflow:
                 type: object
-                description: Map of pot id to allocation+deposit cents credited this month.
+                description: Map of pot id to allocation+deposit+interest cents credited this month, plus positive adjustments.
                 additionalProperties:
                   type: integer
                   format: int64
               outflow:
                 type: object
-                description: Map of pot id to withdrawal+carryover_out+adjustment cents this month (adjustment keeps its own sign).
+                description: Map of pot id to withdrawal+carryover_out cents this month, plus negative adjustments.
                 additionalProperties:
                   type: integer
                   format: int64
-            required: [year, month, balances, inflow, outflow]
+              interest:
+                type: object
+                description: Map of pot id to interest cents this month. Already included in inflow; reported separately so a savings-pace projection can leave yearly interest out.
+                additionalProperties:
+                  type: integer
+                  format: int64
+            required: [year, month, balances, inflow, outflow, interest]
       required: [pots, entries]
 
     TrendsDescriptionRow:

@@ -57,6 +57,7 @@ type trendsPotBalancesResponse struct {
 		Balances map[string]int64 `json:"balances"`
 		Inflow   map[string]int64 `json:"inflow"`
 		Outflow  map[string]int64 `json:"outflow"`
+		Interest map[string]int64 `json:"interest"`
 	} `json:"entries"`
 }
 

@@ -2926,6 +2926,7 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 	delta := map[periodKey]map[int64]int64{}
 	inflow := map[periodKey]map[int64]int64{}
 	outflow := map[periodKey]map[int64]int64{}
+	interest := map[periodKey]map[int64]int64{}
 
 	for ledgerRows.Next() {
 		var potID int64
@@ -2944,11 +2945,18 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 			delta[pk] = map[int64]int64{}
 			inflow[pk] = map[int64]int64{}
 			outflow[pk] = map[int64]int64{}
+			interest[pk] = map[int64]int64{}
 		}
 		delta[pk][potID] += cents
 		switch entryType {
-		case "allocation", "deposit", "interest":
+		case "allocation", "deposit":
 			inflow[pk][potID] += cents
+		case "interest":
+			// Interest is inflow, and is also reported on its own so a
+			// consumer projecting the monthly savings pace can leave a
+			// once-a-year interest payment out of its average.
+			inflow[pk][potID] += cents
+			interest[pk][potID] += cents
 		case "withdrawal", "carryover_out":
 			outflow[pk][potID] += cents
 		case "adjustment":
@@ -2986,6 +2994,7 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 		Balances map[int64]int64 `json:"balances"`
 		Inflow   map[int64]int64 `json:"inflow"`
 		Outflow  map[int64]int64 `json:"outflow"`
+		Interest map[int64]int64 `json:"interest"`
 	}
 	entries := make([]entry, 0, len(periodOrder))
 	// Months with no ledger row for a given pot still carry its previous
@@ -3009,6 +3018,7 @@ func (s *Server) handleTrendsPotBalances(w http.ResponseWriter, r *http.Request)
 		entries = append(entries, entry{
 			Year: pk.year, Month: pk.month,
 			Balances: balances, Inflow: inflow[pk], Outflow: outflow[pk],
+			Interest: interest[pk],
 		})
 	}
 
