@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/wouterdamman/home-finance/compare/v1.28.0...v2.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* manual deposits into a pot or a kid account are refused (400 deposit_via_month); deposits come from transactions in the month. A paid transaction can no longer be edited (409 transaction_paid). A month cannot be closed while expected rows remain (409 expected_transactions). The month surplus now includes booked savings withdrawals (income - expenses + withdrawals). The Excel export is English unless lang=nl is passed.
+
+### Features
+
+* savings without double entry, transaction status, linked savings, booked withdrawals ([#279](https://github.com/wouterdamman/home-finance/issues/279)) ([3e4995d](https://github.com/wouterdamman/home-finance/commit/3e4995d5d99490342d22545451de6a1420cca786))
+
 ## [1.28.0](https://github.com/wouterdamman/home-finance/compare/v1.27.0...v1.28.0) (2026-12-04)
 
 
