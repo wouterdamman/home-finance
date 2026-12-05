@@ -85,7 +85,52 @@ func load(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, wipeAll bool) er
 	if err := insertLedgers(ctx, pool, ds, ids); err != nil {
 		return fmt.Errorf("ledgers: %w", err)
 	}
-	return logSummary(ctx, pool)
+	links, err := verifySavingsLinks(ctx, pool, ds)
+	if err != nil {
+		return err
+	}
+	return logSummary(ctx, pool, links)
+}
+
+// savingsLinkCounts are the savings rows the import produced from the dataset's
+// destinations and withdrawals, checked against what the dataset states.
+type savingsLinkCounts struct {
+	potDeposits, kidDeposits, withdrawals int64
+	wantDeposits, wantWithdrawals         int64
+}
+
+// verifySavingsLinks fails when the linked deposits or booked withdrawals in the
+// database differ from the dataset: a dropped link or withdrawal would otherwise
+// load silently and skew every pot balance.
+func verifySavingsLinks(ctx context.Context, pool *pgxpool.Pool, ds *Dataset) (savingsLinkCounts, error) {
+	var c savingsLinkCounts
+	for _, y := range ds.Years {
+		for _, m := range y.Months {
+			for _, tx := range m.Transactions {
+				if tx.Status != "expected" && (tx.DestPot != "" || tx.DestKid != "") {
+					c.wantDeposits++
+				}
+			}
+			c.wantWithdrawals += int64(len(m.Withdrawals))
+		}
+	}
+	err := pool.QueryRow(ctx, `
+		SELECT
+		  (SELECT count(*) FROM pot_ledger WHERE transaction_id IS NOT NULL),
+		  (SELECT count(*) FROM kid_savings_ledger WHERE transaction_id IS NOT NULL),
+		  (SELECT count(*) FROM pot_ledger WHERE entry_type='withdrawal' AND period_id IS NOT NULL)`).
+		Scan(&c.potDeposits, &c.kidDeposits, &c.withdrawals)
+	if err != nil {
+		return c, fmt.Errorf("count savings links: %w", err)
+	}
+	if got := c.potDeposits + c.kidDeposits; got != c.wantDeposits {
+		return c, fmt.Errorf("linked deposits: %d in the database (pot %d, kid %d), dataset has %d paid transactions with a destination",
+			got, c.potDeposits, c.kidDeposits, c.wantDeposits)
+	}
+	if c.withdrawals != c.wantWithdrawals {
+		return c, fmt.Errorf("booked withdrawals: %d in the database, dataset has %d", c.withdrawals, c.wantWithdrawals)
+	}
+	return c, nil
 }
 
 func appDataRows(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
@@ -146,18 +191,21 @@ func insertMasterdata(ctx context.Context, pool *pgxpool.Pool, ds *Dataset) erro
 		}
 	}
 
-	if err := insertMasterSpecs(ctx, tx, "categories", "category_description_presets", "category_id", ds.Categories); err != nil {
+	if err := insertMasterSpecs(ctx, tx, "categories", "category_description_presets", "category_id", ds.Categories, true); err != nil {
 		return err
 	}
-	if err := insertMasterSpecs(ctx, tx, "income_sources", "income_source_description_presets", "income_source_id", ds.IncomeSources); err != nil {
+	if err := insertMasterSpecs(ctx, tx, "income_sources", "income_source_description_presets", "income_source_id", ds.IncomeSources, false); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
 // insertMasterSpecs writes categories or income sources and their curated
-// description presets. Both tables have the same flag columns.
-func insertMasterSpecs(ctx context.Context, tx pgx.Tx, table, presetTable, fkCol string, specs []MasterSpec) error {
+// description presets. Both tables have the same flag columns; only categories
+// carry a savings pot and category presets carry a target (withTargets).
+// Pots and kids are inserted before this runs, so the references are resolved
+// by name in SQL.
+func insertMasterSpecs(ctx context.Context, tx pgx.Tx, table, presetTable, fkCol string, specs []MasterSpec, withTargets bool) error {
 	for _, s := range specs {
 		var archivedAt *time.Time
 		if s.Archived {
@@ -165,19 +213,53 @@ func insertMasterSpecs(ctx context.Context, tx pgx.Tx, table, presetTable, fkCol
 			archivedAt = &now
 		}
 		var id int64
-		if err := tx.QueryRow(ctx,
-			`INSERT INTO `+table+` (name, default_amount_cents, is_itemized, include_in_template,
-			     autofill_actual, sort_order, archived_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			s.Name, s.DefaultAmountCents, s.IsItemized, s.IncludeInTemplate,
-			s.AutofillActual, s.SortOrder, archivedAt).Scan(&id); err != nil {
+		var err error
+		if withTargets {
+			// Only categories have a savings pot column.
+			err = tx.QueryRow(ctx,
+				`INSERT INTO `+table+` (name, default_amount_cents, is_itemized, include_in_template,
+				     autofill_actual, sort_order, archived_at, savings_pot_id)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7,
+				     (SELECT id FROM pots WHERE name = $8))
+				 RETURNING id`,
+				s.Name, s.DefaultAmountCents, s.IsItemized, s.IncludeInTemplate,
+				s.AutofillActual, s.SortOrder, archivedAt, s.SavingsPot).Scan(&id)
+		} else {
+			err = tx.QueryRow(ctx,
+				`INSERT INTO `+table+` (name, default_amount_cents, is_itemized, include_in_template,
+				     autofill_actual, sort_order, archived_at)
+				 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+				s.Name, s.DefaultAmountCents, s.IsItemized, s.IncludeInTemplate,
+				s.AutofillActual, s.SortOrder, archivedAt).Scan(&id)
+		}
+		if err != nil {
 			return fmt.Errorf("%s %q: %w", table, s.Name, err)
 		}
 		for i, pr := range s.Presets {
+			if !withTargets || pr.Target == nil {
+				if _, err := tx.Exec(ctx,
+					`INSERT INTO `+presetTable+` (`+fkCol+`, description, sort_order) VALUES ($1, $2, $3)`,
+					id, pr.Description, i); err != nil {
+					return fmt.Errorf("%s %q preset %q: %w", table, s.Name, pr.Description, err)
+				}
+				continue
+			}
+			var potName, kidName, owner *string
+			if pr.Target.Pot != "" {
+				potName = &pr.Target.Pot
+			} else {
+				kidName = &pr.Target.Kid
+				owner = &pr.Target.Owner
+			}
 			if _, err := tx.Exec(ctx,
-				`INSERT INTO `+presetTable+` (`+fkCol+`, description, sort_order) VALUES ($1, $2, $3)`,
-				id, pr, i); err != nil {
-				return fmt.Errorf("%s %q preset %q: %w", table, s.Name, pr, err)
+				`INSERT INTO `+presetTable+` (`+fkCol+`, description, sort_order,
+				     target_pot_id, target_kid_id, target_owner)
+				 VALUES ($1, $2, $3,
+				     (SELECT id FROM pots WHERE name = $4),
+				     (SELECT id FROM kids WHERE name = $5),
+				     $6)`,
+				id, pr.Description, i, potName, kidName, owner); err != nil {
+				return fmt.Errorf("%s %q preset %q: %w", table, s.Name, pr.Description, err)
 			}
 		}
 	}
@@ -190,7 +272,10 @@ func insertMasterSpecs(ctx context.Context, tx pgx.Tx, table, presetTable, fkCol
 func sheetsFor(y YearSpec) []importer.SheetData {
 	var out []importer.SheetData
 	for _, m := range y.Months {
-		ov := importer.SheetData{Year: y.Year, Month: m.Month, Kind: "Overview"}
+		// The dataset states every transaction's destination and every withdrawal
+		// (even an empty section), so both sheets are marked as carrying them.
+		ov := importer.SheetData{Year: y.Year, Month: m.Month, Kind: "Overview",
+			HasLinkColumns: true, HasWithdrawalSection: true}
 		for _, inc := range m.Incomes {
 			ov.Incomes = append(ov.Incomes, importer.IncomeRow{Label: inc.Source, AmountCents: inc.AmountCents})
 		}
@@ -206,13 +291,20 @@ func sheetsFor(y YearSpec) []importer.SheetData {
 			ov.Splits = append(ov.Splits, importer.SplitRow{PotName: sp.Pot, Percentage: sp.Percentage})
 		}
 
-		det := importer.SheetData{Year: y.Year, Month: m.Month, Kind: "Details"}
+		det := importer.SheetData{Year: y.Year, Month: m.Month, Kind: "Details",
+			HasLinkColumns: true, HasWithdrawalSection: true}
+		// Status words and destination owners are passed through unchanged: the
+		// importer reads "paid"/"expected", "received"/"expected" and "ours"/"theirs".
 		for _, tx := range m.Transactions {
 			det.Txs = append(det.Txs, importer.TxRow{
 				CategoryLabel: tx.Category,
 				AmountCents:   tx.AmountCents,
 				Description:   tx.Description,
 				Date:          tx.Date,
+				Status:        tx.Status,
+				DestPot:       tx.DestPot,
+				DestKid:       tx.DestKid,
+				DestOwner:     tx.DestOwner,
 			})
 		}
 		for _, itx := range m.IncomeTransactions {
@@ -221,6 +313,15 @@ func sheetsFor(y YearSpec) []importer.SheetData {
 				AmountCents: itx.AmountCents,
 				Description: itx.Description,
 				Date:        itx.Date,
+				Status:      itx.Status,
+			})
+		}
+		for _, w := range m.Withdrawals {
+			det.Withdrawals = append(det.Withdrawals, importer.WithdrawalRow{
+				Date:        w.Date,
+				PotName:     w.Pot,
+				Description: w.Description,
+				AmountCents: w.AmountCents,
 			})
 		}
 		out = append(out, ov, det)
@@ -315,7 +416,7 @@ func insertLedgers(ctx context.Context, pool *pgxpool.Pool, ds *Dataset, ids nam
 	return tx.Commit(ctx)
 }
 
-func logSummary(ctx context.Context, pool *pgxpool.Pool) error {
+func logSummary(ctx context.Context, pool *pgxpool.Pool, links savingsLinkCounts) error {
 	var years, periods, closed, txs, incTxs, splits, potRows, allocations, carryoverOut, carryoverIncome, kidRows int64
 	err := pool.QueryRow(ctx, `
 		SELECT
@@ -346,6 +447,9 @@ func logSummary(ctx context.Context, pool *pgxpool.Pool) error {
 		"carryoverOutRows", carryoverOut,
 		"carryoverIncomeEntries", carryoverIncome,
 		"kidLedgerRows", kidRows,
+		"linkedPotDeposits", links.potDeposits,
+		"linkedKidDeposits", links.kidDeposits,
+		"bookedWithdrawals", links.withdrawals,
 	)
 	return nil
 }

@@ -61,20 +61,60 @@
    "sortOrder": 0,
    "archived": false,
    "presets": [
-    "Supermarkt Noord",
-    "Buurtsuper De Hoek",
-    "Bakkerij Korenaar",
-    "Discounter Zuid",
-    "Kaashandel Graan",
-    "Drogisterij Plein",
-    "Slagerij Van Dam",
-    "Groenteboer Vers",
-    "Markt zaterdag",
-    "Biowinkel Aarde",
-    "Supermarkt Centrum",
-    "Grensmarkt",
-    "Visboer Kade"
-   ]
+    {
+     "description": "Supermarkt Noord",
+     "target": null
+    },
+    {
+     "description": "Buurtsuper De Hoek",
+     "target": null
+    },
+    {
+     "description": "Bakkerij Korenaar",
+     "target": null
+    },
+    {
+     "description": "Discounter Zuid",
+     "target": null
+    },
+    {
+     "description": "Kaashandel Graan",
+     "target": null
+    },
+    {
+     "description": "Drogisterij Plein",
+     "target": null
+    },
+    {
+     "description": "Slagerij Van Dam",
+     "target": null
+    },
+    {
+     "description": "Groenteboer Vers",
+     "target": null
+    },
+    {
+     "description": "Markt zaterdag",
+     "target": null
+    },
+    {
+     "description": "Biowinkel Aarde",
+     "target": null
+    },
+    {
+     "description": "Supermarkt Centrum",
+     "target": null
+    },
+    {
+     "description": "Grensmarkt",
+     "target": null
+    },
+    {
+     "description": "Visboer Kade",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Kosten auto",
@@ -85,9 +125,16 @@
    "sortOrder": 1,
    "archived": false,
    "presets": [
-    "Tankstation Ring",
-    "Motorrijtuigenbelasting"
-   ]
+    {
+     "description": "Tankstation Ring",
+     "target": null
+    },
+    {
+     "description": "Motorrijtuigenbelasting",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Streaming",
@@ -98,11 +145,24 @@
    "sortOrder": 2,
    "archived": false,
    "presets": [
-    "StreamFlix",
-    "Kijkbox",
-    "SerieHuis",
-    "FilmPlus"
-   ]
+    {
+     "description": "StreamFlix",
+     "target": null
+    },
+    {
+     "description": "Kijkbox",
+     "target": null
+    },
+    {
+     "description": "SerieHuis",
+     "target": null
+    },
+    {
+     "description": "FilmPlus",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Verzekeringen",
@@ -113,14 +173,36 @@
    "sortOrder": 3,
    "archived": false,
    "presets": [
-    "Woonverzekering",
-    "Overlijdensrisico",
-    "Uitvaartverzekering A",
-    "Uitvaartverzekering B",
-    "Reisverzekering",
-    "Zorgverzekering",
-    "Pechhulp"
-   ]
+    {
+     "description": "Woonverzekering",
+     "target": null
+    },
+    {
+     "description": "Overlijdensrisico",
+     "target": null
+    },
+    {
+     "description": "Uitvaartverzekering A",
+     "target": null
+    },
+    {
+     "description": "Uitvaartverzekering B",
+     "target": null
+    },
+    {
+     "description": "Reisverzekering",
+     "target": null
+    },
+    {
+     "description": "Zorgverzekering",
+     "target": null
+    },
+    {
+     "description": "Pechhulp",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Hypotheek",
@@ -130,7 +212,8 @@
    "defaultAmountCents": 139124,
    "sortOrder": 4,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Overig",
@@ -141,18 +224,52 @@
    "sortOrder": 5,
    "archived": false,
    "presets": [
-    "Bouwmarkt",
-    "Webwinkel",
-    "Kapper",
-    "Tuincentrum",
-    "Schoenenwinkel",
-    "Wenskaarten",
-    "Parkeren stad",
-    "Woonwarenhuis",
-    "Dierenwinkel",
-    "Cadeauwinkel",
-    "Apotheek"
-   ]
+    {
+     "description": "Bouwmarkt",
+     "target": null
+    },
+    {
+     "description": "Webwinkel",
+     "target": null
+    },
+    {
+     "description": "Kapper",
+     "target": null
+    },
+    {
+     "description": "Tuincentrum",
+     "target": null
+    },
+    {
+     "description": "Schoenenwinkel",
+     "target": null
+    },
+    {
+     "description": "Wenskaarten",
+     "target": null
+    },
+    {
+     "description": "Parkeren stad",
+     "target": null
+    },
+    {
+     "description": "Woonwarenhuis",
+     "target": null
+    },
+    {
+     "description": "Dierenwinkel",
+     "target": null
+    },
+    {
+     "description": "Cadeauwinkel",
+     "target": null
+    },
+    {
+     "description": "Apotheek",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Kinderopvang",
@@ -162,7 +279,8 @@
    "defaultAmountCents": 48169,
    "sortOrder": 6,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Energie",
@@ -172,7 +290,8 @@
    "defaultAmountCents": 32373,
    "sortOrder": 7,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "BSO",
@@ -182,7 +301,8 @@
    "defaultAmountCents": 36247,
    "sortOrder": 8,
    "archived": true,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Beleggen",
@@ -193,11 +313,24 @@
    "sortOrder": 9,
    "archived": false,
    "presets": [
-    "Edelmetaal",
-    "Indexfonds",
-    "Spaarrekening extra",
-    "Crypto"
-   ]
+    {
+     "description": "Edelmetaal",
+     "target": null
+    },
+    {
+     "description": "Indexfonds",
+     "target": null
+    },
+    {
+     "description": "Spaarrekening extra",
+     "target": null
+    },
+    {
+     "description": "Crypto",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Sparen kinderen",
@@ -208,11 +341,56 @@
    "sortOrder": 10,
    "archived": false,
    "presets": [
-    "Sparen Noor",
-    "Sparen Sem",
-    "Sparen Daan",
-    "Sparen spaarrekeningen"
-   ]
+    {
+     "description": "Sparen Daan",
+     "target": {
+      "kid": "Daan",
+      "owner": "ours"
+     }
+    },
+    {
+     "description": "Sparen Noor",
+     "target": {
+      "kid": "Noor",
+      "owner": "ours"
+     }
+    },
+    {
+     "description": "Sparen Sem",
+     "target": {
+      "kid": "Sem",
+      "owner": "ours"
+     }
+    },
+    {
+     "description": "Sparen spaarrekeningen",
+     "target": {
+      "pot": "Sparen kinderen"
+     }
+    },
+    {
+     "description": "Zakgeld Daan",
+     "target": {
+      "kid": "Daan",
+      "owner": "theirs"
+     }
+    },
+    {
+     "description": "Zakgeld Noor",
+     "target": {
+      "kid": "Noor",
+      "owner": "theirs"
+     }
+    },
+    {
+     "description": "Zakgeld Sem",
+     "target": {
+      "kid": "Sem",
+      "owner": "theirs"
+     }
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Creditcard",
@@ -222,7 +400,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 11,
    "archived": true,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Abonnementen",
@@ -233,19 +412,56 @@
    "sortOrder": 12,
    "archived": false,
    "presets": [
-    "Luisterboeken",
-    "Printerinkt",
-    "Energiemeter app",
-    "Cloudopslag",
-    "Mobiel abonnement",
-    "Navigatie app",
-    "Loterij A",
-    "Videoplatform",
-    "Loterij B",
-    "Code hosting",
-    "AI-assistent",
-    "Krant digitaal"
-   ]
+    {
+     "description": "Luisterboeken",
+     "target": null
+    },
+    {
+     "description": "Printerinkt",
+     "target": null
+    },
+    {
+     "description": "Energiemeter app",
+     "target": null
+    },
+    {
+     "description": "Cloudopslag",
+     "target": null
+    },
+    {
+     "description": "Mobiel abonnement",
+     "target": null
+    },
+    {
+     "description": "Navigatie app",
+     "target": null
+    },
+    {
+     "description": "Loterij A",
+     "target": null
+    },
+    {
+     "description": "Videoplatform",
+     "target": null
+    },
+    {
+     "description": "Loterij B",
+     "target": null
+    },
+    {
+     "description": "Code hosting",
+     "target": null
+    },
+    {
+     "description": "AI-assistent",
+     "target": null
+    },
+    {
+     "description": "Krant digitaal",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Water",
@@ -255,7 +471,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 13,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Studieschuld",
@@ -265,7 +482,8 @@
    "defaultAmountCents": 7946,
    "sortOrder": 14,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Telefoon & internet",
@@ -276,10 +494,20 @@
    "sortOrder": 15,
    "archived": false,
    "presets": [
-    "Internet thuis",
-    "Mobiel Sam",
-    "Mobiel Alex"
-   ]
+    {
+     "description": "Internet thuis",
+     "target": null
+    },
+    {
+     "description": "Mobiel Sam",
+     "target": null
+    },
+    {
+     "description": "Mobiel Alex",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Kindkosten",
@@ -289,7 +517,8 @@
    "defaultAmountCents": 4573,
    "sortOrder": 16,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Muziekles",
@@ -299,7 +528,8 @@
    "defaultAmountCents": 1741,
    "sortOrder": 17,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Bankkosten",
@@ -310,10 +540,20 @@
    "sortOrder": 18,
    "archived": false,
    "presets": [
-    "Creditcardkosten",
-    "Rekeningkosten",
-    "Transactiekosten"
-   ]
+    {
+     "description": "Creditcardkosten",
+     "target": null
+    },
+    {
+     "description": "Rekeningkosten",
+     "target": null
+    },
+    {
+     "description": "Transactiekosten",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Huisdier",
@@ -324,9 +564,16 @@
    "sortOrder": 23,
    "archived": false,
    "presets": [
-    "Trimsalon",
-    "Dierenvoer online"
-   ]
+    {
+     "description": "Trimsalon",
+     "target": null
+    },
+    {
+     "description": "Dierenvoer online",
+     "target": null
+    }
+   ],
+   "savingsPot": null
   },
   {
    "name": "Investering eigen bedrijf",
@@ -336,17 +583,19 @@
    "defaultAmountCents": 21753,
    "sortOrder": 24,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Extra sparen verbouwing",
-   "isItemized": false,
+   "isItemized": true,
    "includeInTemplate": true,
    "autofillActual": false,
    "defaultAmountCents": 71506,
    "sortOrder": 25,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": "Verbouwing"
   },
   {
    "name": "Vakantie",
@@ -356,7 +605,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 25,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Sparen buffer",
@@ -366,7 +616,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 26,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Waterschapsbelasting",
@@ -376,7 +627,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 27,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   },
   {
    "name": "Gemeentelijke belastingen",
@@ -386,7 +638,8 @@
    "defaultAmountCents": 0,
    "sortOrder": 28,
    "archived": false,
-   "presets": []
+   "presets": [],
+   "savingsPot": null
   }
  ],
  "incomeSources": [
@@ -1126,7 +1379,8 @@
        "pot": "Doorlopen",
        "percentage": 2.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 2,
@@ -1778,7 +2032,8 @@
        "pot": "Tuin",
        "percentage": 10.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 3,
@@ -2407,7 +2662,8 @@
        "pot": "Doorlopen",
        "percentage": 4.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 4,
@@ -3053,7 +3309,8 @@
        "pot": "Verbouwing",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 5,
@@ -3676,7 +3933,8 @@
        "pot": "Buffer",
        "percentage": 21.25
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 6,
@@ -4385,7 +4643,8 @@
        "pot": "Buffer",
        "percentage": 28.55
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 7,
@@ -5154,7 +5413,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 8,
@@ -5823,7 +6083,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 9,
@@ -6618,7 +6879,8 @@
        "pot": "Doorlopen",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 10,
@@ -7372,7 +7634,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 11,
@@ -8109,7 +8372,8 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 12,
@@ -8554,7 +8818,8 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
-     ]
+     ],
+     "withdrawals": []
     }
    ]
   },
@@ -9238,7 +9503,8 @@
        "pot": "Doorlopen",
        "percentage": 2.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 2,
@@ -9872,7 +10138,8 @@
        "pot": "Tuin",
        "percentage": 10.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 3,
@@ -10483,7 +10750,8 @@
        "pot": "Doorlopen",
        "percentage": 4.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 4,
@@ -11129,7 +11397,8 @@
        "pot": "Verbouwing",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 5,
@@ -11782,7 +12051,8 @@
        "pot": "Buffer",
        "percentage": 21.25
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 6,
@@ -12503,7 +12773,8 @@
        "pot": "Buffer",
        "percentage": 28.55
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 7,
@@ -13266,7 +13537,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 8,
@@ -13947,7 +14219,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 9,
@@ -14766,7 +15039,8 @@
        "pot": "Doorlopen",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 10,
@@ -15526,7 +15800,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 11,
@@ -16311,7 +16586,8 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 12,
@@ -16744,7 +17020,8 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
-     ]
+     ],
+     "withdrawals": []
     }
    ]
   },
@@ -17452,7 +17729,8 @@
        "pot": "Doorlopen",
        "percentage": 2.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 2,
@@ -18122,7 +18400,8 @@
        "pot": "Tuin",
        "percentage": 10.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 3,
@@ -18769,7 +19048,8 @@
        "pot": "Doorlopen",
        "percentage": 4.5
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 4,
@@ -19445,7 +19725,8 @@
        "pot": "Verbouwing",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 5,
@@ -20128,7 +20409,8 @@
        "pot": "Buffer",
        "percentage": 21.25
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 6,
@@ -20897,7 +21179,8 @@
        "pot": "Buffer",
        "percentage": 28.55
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 7,
@@ -20992,8 +21275,8 @@
       },
       {
        "category": "Extra sparen verbouwing",
-       "amountCents": 69375,
-       "tracksTransactions": false
+       "amountCents": 0,
+       "tracksTransactions": true
       },
       {
        "category": "Boodschappen",
@@ -21681,6 +21964,13 @@
        "amountCents": 805,
        "description": "Buurtsuper De Hoek",
        "date": "2026-06-27"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 39967,
+       "description": "Extra sparen",
+       "date": "2026-07-24",
+       "destPot": "Verbouwing"
       }
      ],
      "splits": [
@@ -21696,7 +21986,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 8,
@@ -21773,8 +22064,8 @@
       },
       {
        "category": "Extra sparen verbouwing",
-       "amountCents": 69375,
-       "tracksTransactions": false
+       "amountCents": 0,
+       "tracksTransactions": true
       },
       {
        "category": "Boodschappen",
@@ -22380,6 +22671,20 @@
        "amountCents": 870,
        "description": "Buurtsuper De Hoek",
        "date": "2026-07-23"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 29041,
+       "description": "Extra sparen",
+       "date": "2026-08-21",
+       "destPot": "Verbouwing"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 46899,
+       "description": "Extra sparen deel 2",
+       "date": "2026-08-26",
+       "destPot": "Verbouwing"
       }
      ],
      "splits": [
@@ -22395,7 +22700,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 9,
@@ -22466,8 +22772,8 @@
       },
       {
        "category": "Extra sparen verbouwing",
-       "amountCents": 69375,
-       "tracksTransactions": false
+       "amountCents": 0,
+       "tracksTransactions": true
       },
       {
        "category": "Boodschappen",
@@ -22982,19 +23288,25 @@
        "category": "Sparen kinderen",
        "amountCents": 2233,
        "description": "Sparen Daan",
-       "date": "2026-09-01"
+       "date": "2026-09-01",
+       "destKid": "Daan",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 4283,
        "description": "Sparen Sem",
-       "date": "2026-09-02"
+       "date": "2026-09-02",
+       "destKid": "Sem",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 2047,
        "description": "Sparen Noor",
-       "date": "2026-09-01"
+       "date": "2026-09-01",
+       "destKid": "Noor",
+       "destOwner": "ours"
       },
       {
        "category": "Boodschappen",
@@ -23222,7 +23534,29 @@
        "category": "Sparen kinderen",
        "amountCents": 13549,
        "description": "Sparen spaarrekeningen",
-       "date": "2026-08-23"
+       "date": "2026-08-23",
+       "destPot": "Sparen kinderen"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 28251,
+       "description": "Extra sparen",
+       "date": "2026-09-15",
+       "destPot": "Verbouwing"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 4084,
+       "description": "Extra sparen deel 2",
+       "date": "2026-09-23",
+       "destPot": "Verbouwing"
+      },
+      {
+       "category": "Extra sparen verbouwing",
+       "amountCents": 71726,
+       "description": "Extra sparen deel 2",
+       "date": "2026-09-25",
+       "destPot": "Verbouwing"
       }
      ],
      "splits": [
@@ -23238,7 +23572,8 @@
        "pot": "Doorlopen",
        "percentage": 100.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 10,
@@ -23448,13 +23783,17 @@
        "category": "Sparen kinderen",
        "amountCents": 172,
        "description": "Zakgeld Daan",
-       "date": "2026-10-20"
+       "date": "2026-10-20",
+       "destKid": "Daan",
+       "destOwner": "theirs"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 270,
        "description": "Zakgeld Noor",
-       "date": "2026-10-19"
+       "date": "2026-10-19",
+       "destKid": "Noor",
+       "destOwner": "theirs"
       },
       {
        "category": "Overig",
@@ -23670,7 +24009,8 @@
        "category": "Sparen kinderen",
        "amountCents": 13472,
        "description": "Sparen spaarrekeningen",
-       "date": "2026-10-08"
+       "date": "2026-10-08",
+       "destPot": "Sparen kinderen"
       },
       {
        "category": "Kosten auto",
@@ -23862,19 +24202,25 @@
        "category": "Sparen kinderen",
        "amountCents": 4492,
        "description": "Sparen Sem",
-       "date": "2026-10-03"
+       "date": "2026-10-03",
+       "destKid": "Sem",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 2312,
        "description": "Sparen Daan",
-       "date": "2026-10-02"
+       "date": "2026-10-02",
+       "destKid": "Daan",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 1955,
        "description": "Sparen Noor",
-       "date": "2026-10-01"
+       "date": "2026-10-01",
+       "destKid": "Noor",
+       "destOwner": "ours"
       },
       {
        "category": "Overig",
@@ -24034,7 +24380,8 @@
        "pot": "Doorlopen",
        "percentage": 0.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 11,
@@ -24437,13 +24784,17 @@
        "category": "Sparen kinderen",
        "amountCents": 549,
        "description": "Zakgeld Noor",
-       "date": "2026-11-08"
+       "date": "2026-11-08",
+       "destKid": "Noor",
+       "destOwner": "theirs"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 357,
        "description": "Zakgeld Daan",
-       "date": "2026-11-07"
+       "date": "2026-11-07",
+       "destKid": "Daan",
+       "destOwner": "theirs"
       },
       {
        "category": "Abonnementen",
@@ -24623,19 +24974,25 @@
        "category": "Sparen kinderen",
        "amountCents": 2254,
        "description": "Sparen Daan",
-       "date": "2026-11-02"
+       "date": "2026-11-02",
+       "destKid": "Daan",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 4537,
        "description": "Sparen Sem",
-       "date": "2026-11-01"
+       "date": "2026-11-01",
+       "destKid": "Sem",
+       "destOwner": "ours"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 2035,
        "description": "Sparen Noor",
-       "date": "2026-11-03"
+       "date": "2026-11-03",
+       "destKid": "Noor",
+       "destOwner": "ours"
       },
       {
        "category": "Overig",
@@ -24797,7 +25154,8 @@
        "category": "Sparen kinderen",
        "amountCents": 12704,
        "description": "Sparen spaarrekeningen",
-       "date": "2026-10-25"
+       "date": "2026-10-25",
+       "destPot": "Sparen kinderen"
       },
       {
        "category": "Overig",
@@ -24825,7 +25183,8 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
-     ]
+     ],
+     "withdrawals": []
     },
     {
      "month": 12,
@@ -25032,25 +25391,36 @@
        "category": "Sparen kinderen",
        "amountCents": 2232,
        "description": "Sparen Daan",
-       "date": "2026-12-02"
+       "date": "2026-12-02",
+       "destKid": "Daan",
+       "destOwner": "ours",
+       "status": "expected"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 4379,
        "description": "Sparen Sem",
-       "date": "2026-12-01"
+       "date": "2026-12-01",
+       "destKid": "Sem",
+       "destOwner": "ours",
+       "status": "expected"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 2032,
        "description": "Sparen Noor",
-       "date": "2026-12-01"
+       "date": "2026-12-01",
+       "destKid": "Noor",
+       "destOwner": "ours",
+       "status": "expected"
       },
       {
        "category": "Sparen kinderen",
        "amountCents": 12780,
        "description": "Sparen spaarrekeningen",
-       "date": "2026-12-03"
+       "date": "2026-12-03",
+       "destPot": "Sparen kinderen",
+       "status": "expected"
       },
       {
        "category": "Boodschappen",
@@ -25246,8 +25616,8 @@
       },
       {
        "category": "Kosten auto",
-       "amountCents": 48796,
-       "description": "Autowasstraat",
+       "amountCents": 113788,
+       "description": "Garage Hoofdweg",
        "date": "2026-11-23"
       },
       {
@@ -25276,6 +25646,14 @@
        "pot": "Doorlopen",
        "percentage": 51.0
       }
+     ],
+     "withdrawals": [
+      {
+       "pot": "Buffer",
+       "amountCents": 64992,
+       "description": "Garage rekening auto",
+       "date": "2026-12-02"
+      }
      ]
     }
    ]
@@ -25291,24 +25669,10 @@
   },
   {
    "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 39967,
-   "description": "Storting",
-   "date": "2026-07-24"
-  },
-  {
-   "pot": "Verbouwing",
    "entryType": "withdrawal",
    "amountCents": -992,
    "description": "Tegelzetter",
    "date": "2026-07-24"
-  },
-  {
-   "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 29041,
-   "description": "Extra sparen",
-   "date": "2026-08-21"
   },
   {
    "pot": "Verbouwing",
@@ -25323,13 +25687,6 @@
    "amountCents": -60309,
    "description": "Verf",
    "date": "2026-08-22"
-  },
-  {
-   "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 46899,
-   "description": "Inleg",
-   "date": "2026-08-26"
   },
   {
    "pot": "Verbouwing",
@@ -25403,31 +25760,10 @@
   },
   {
    "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 28251,
-   "description": "Storting deel 2",
-   "date": "2026-09-15"
-  },
-  {
-   "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 4084,
-   "description": "Inleg",
-   "date": "2026-09-23"
-  },
-  {
-   "pot": "Verbouwing",
    "entryType": "withdrawal",
    "amountCents": -34468,
    "description": "Lampen",
    "date": "2026-09-24"
-  },
-  {
-   "pot": "Verbouwing",
-   "entryType": "deposit",
-   "amountCents": 71726,
-   "description": "Storting",
-   "date": "2026-09-25"
   },
   {
    "pot": "Verbouwing",
@@ -25556,13 +25892,6 @@
    "date": "2026-10-18"
   },
   {
-   "pot": "Buffer",
-   "entryType": "withdrawal",
-   "amountCents": -64992,
-   "description": "Uitje",
-   "date": "2026-11-24"
-  },
-  {
    "pot": "Sparen kinderen",
    "entryType": "opening_balance",
    "amountCents": 18964,
@@ -25613,13 +25942,6 @@
   },
   {
    "pot": "Sparen kinderen",
-   "entryType": "deposit",
-   "amountCents": 11975,
-   "description": "Extra sparen",
-   "date": "2026-08-24"
-  },
-  {
-   "pot": "Sparen kinderen",
    "entryType": "withdrawal",
    "amountCents": -2059,
    "description": "Uitje kids",
@@ -25638,20 +25960,6 @@
    "amountCents": -8802,
    "description": "Kleding kids",
    "date": "2026-09-24"
-  },
-  {
-   "pot": "Sparen kinderen",
-   "entryType": "deposit",
-   "amountCents": 13266,
-   "description": "Inleg",
-   "date": "2026-10-08"
-  },
-  {
-   "pot": "Sparen kinderen",
-   "entryType": "deposit",
-   "amountCents": 12559,
-   "description": "Storting deel 2",
-   "date": "2026-10-23"
   },
   {
    "pot": "Sparen kinderen",
@@ -25728,14 +26036,6 @@
   },
   {
    "kid": "Noor",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2226,
-   "description": "Sparen september",
-   "date": "2026-09-01"
-  },
-  {
-   "kid": "Noor",
    "owner": "theirs",
    "entryType": "deposit",
    "amountCents": 4431,
@@ -25752,43 +26052,11 @@
   },
   {
    "kid": "Noor",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2299,
-   "description": "Sparen oktober",
-   "date": "2026-10-01"
-  },
-  {
-   "kid": "Noor",
    "owner": "theirs",
    "entryType": "withdrawal",
    "amountCents": -914,
    "description": "Snoep",
    "date": "2026-10-13"
-  },
-  {
-   "kid": "Noor",
-   "owner": "theirs",
-   "entryType": "deposit",
-   "amountCents": 233,
-   "description": "Verjaardagsgeld",
-   "date": "2026-10-21"
-  },
-  {
-   "kid": "Noor",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2129,
-   "description": "Sparen november",
-   "date": "2026-11-01"
-  },
-  {
-   "kid": "Noor",
-   "owner": "theirs",
-   "entryType": "deposit",
-   "amountCents": 520,
-   "description": "Zakgeld",
-   "date": "2026-11-08"
   },
   {
    "kid": "Noor",
@@ -25832,51 +26100,11 @@
   },
   {
    "kid": "Daan",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2140,
-   "description": "Sparen september",
-   "date": "2026-09-01"
-  },
-  {
-   "kid": "Daan",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2298,
-   "description": "Sparen oktober",
-   "date": "2026-10-01"
-  },
-  {
-   "kid": "Daan",
    "owner": "theirs",
    "entryType": "withdrawal",
    "amountCents": -910,
    "description": "Uitje",
    "date": "2026-10-13"
-  },
-  {
-   "kid": "Daan",
-   "owner": "theirs",
-   "entryType": "deposit",
-   "amountCents": 158,
-   "description": "Zakgeld",
-   "date": "2026-10-21"
-  },
-  {
-   "kid": "Daan",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 2142,
-   "description": "Sparen november",
-   "date": "2026-11-01"
-  },
-  {
-   "kid": "Daan",
-   "owner": "theirs",
-   "entryType": "deposit",
-   "amountCents": 299,
-   "description": "Zakgeld",
-   "date": "2026-11-08"
   },
   {
    "kid": "Daan",
@@ -25901,22 +26129,6 @@
    "amountCents": 43930,
    "description": "Correctie",
    "date": "2025-12-25"
-  },
-  {
-   "kid": "Sem",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 4295,
-   "description": "Sparen oktober",
-   "date": "2026-10-01"
-  },
-  {
-   "kid": "Sem",
-   "owner": "ours",
-   "entryType": "deposit",
-   "amountCents": 4723,
-   "description": "Sparen november",
-   "date": "2026-11-01"
   },
   {
    "kid": "Sem",

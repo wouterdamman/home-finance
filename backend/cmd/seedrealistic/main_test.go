@@ -47,6 +47,19 @@ func TestValidateRejectsBrokenDataset(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsDanglingDestination(t *testing.T) {
+	ds, err := parseDataset(datasetJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds.Years[0].Months[0].Transactions[0].DestPot = "Bestaat niet"
+
+	problems := strings.Join(ds.Validate(), "\n")
+	if !strings.Contains(problems, `destPot "Bestaat niet" does not name a normal savings pot`) {
+		t.Errorf("expected a dangling destPot problem, got:\n%s", problems)
+	}
+}
+
 func TestRequireLocalHost(t *testing.T) {
 	ok := []string{
 		"postgres://homefinance:homefinance@localhost:5434/homefinance?sslmode=disable",

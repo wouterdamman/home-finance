@@ -38,16 +38,32 @@ type PotSpec struct {
 }
 
 // MasterSpec describes a category or an income source; both tables carry the
-// same flags.
+// same flags. SavingsPot is set on categories only.
 type MasterSpec struct {
-	Name               string   `json:"name"`
-	IsItemized         bool     `json:"isItemized"`
-	IncludeInTemplate  bool     `json:"includeInTemplate"`
-	AutofillActual     bool     `json:"autofillActual"`
-	DefaultAmountCents int64    `json:"defaultAmountCents"`
-	SortOrder          int      `json:"sortOrder"`
-	Archived           bool     `json:"archived"`
-	Presets            []string `json:"presets"`
+	Name               string       `json:"name"`
+	IsItemized         bool         `json:"isItemized"`
+	IncludeInTemplate  bool         `json:"includeInTemplate"`
+	AutofillActual     bool         `json:"autofillActual"`
+	DefaultAmountCents int64        `json:"defaultAmountCents"`
+	SortOrder          int          `json:"sortOrder"`
+	Archived           bool         `json:"archived"`
+	SavingsPot         *string      `json:"savingsPot"`
+	Presets            []PresetSpec `json:"presets"`
+}
+
+// PresetSpec is a curated description. Target is nil for a plain preset; only
+// category presets may carry one (income source presets have no target columns).
+type PresetSpec struct {
+	Description string        `json:"description"`
+	Target      *PresetTarget `json:"target"`
+}
+
+// PresetTarget names either a savings pot, or a kid with the owner ("ours" or
+// "theirs") whose savings the transaction feeds.
+type PresetTarget struct {
+	Pot   string `json:"pot,omitempty"`
+	Kid   string `json:"kid,omitempty"`
+	Owner string `json:"owner,omitempty"`
 }
 
 type YearSpec struct {
@@ -63,6 +79,7 @@ type MonthSpec struct {
 	BudgetLines        []BudgetLineSpec `json:"budgetLines"`
 	Transactions       []TxSpec         `json:"transactions"`
 	Splits             []SplitSpec      `json:"splits"`
+	Withdrawals        []WithdrawalSpec `json:"withdrawals"`
 }
 
 type IncomeSpec struct {
@@ -75,6 +92,8 @@ type IncomeTxSpec struct {
 	AmountCents int64  `json:"amountCents"`
 	Description string `json:"description"`
 	Date        string `json:"date"`
+	// Status is "received" (the default when empty) or "expected".
+	Status string `json:"status,omitempty"`
 }
 
 type BudgetLineSpec struct {
@@ -88,11 +107,27 @@ type TxSpec struct {
 	AmountCents int64  `json:"amountCents"`
 	Description string `json:"description"`
 	Date        string `json:"date"`
+	// Status is "paid" (the default when empty) or "expected".
+	Status string `json:"status,omitempty"`
+	// DestPot or DestKid (with DestOwner "ours" or "theirs") is the savings
+	// destination the transaction feeds. At most one of them is set.
+	DestPot   string `json:"destPot,omitempty"`
+	DestKid   string `json:"destKid,omitempty"`
+	DestOwner string `json:"destOwner,omitempty"`
 }
 
 type SplitSpec struct {
 	Pot        string  `json:"pot"`
 	Percentage float64 `json:"percentage"`
+}
+
+// WithdrawalSpec is a savings withdrawal booked into a month. AmountCents is
+// positive; the loader stores it as a negative pot_ledger row.
+type WithdrawalSpec struct {
+	Pot         string `json:"pot"`
+	AmountCents int64  `json:"amountCents"`
+	Description string `json:"description"`
+	Date        string `json:"date"`
 }
 
 type PotLedgerSpec struct {
@@ -166,12 +201,26 @@ func (ds *Dataset) Validate() []string {
 			add("category %q listed twice", c.Name)
 		}
 		categories[c.Name] = c
+		if c.SavingsPot != nil {
+			switch kind, ok := potKinds[*c.SavingsPot]; {
+			case !ok:
+				add("category %q: savingsPot %q is not a pot", c.Name, *c.SavingsPot)
+			case kind != "normal":
+				add("category %q: savingsPot %q is the %s pot; only normal pots take savings", c.Name, *c.SavingsPot, kind)
+			}
+			if !c.IsItemized {
+				add("category %q: savingsPot needs an itemized category", c.Name)
+			}
+		}
 		seen := map[string]bool{}
 		for _, pr := range c.Presets {
-			if seen[pr] {
-				add("category %q: preset %q listed twice", c.Name, pr)
+			if seen[pr.Description] {
+				add("category %q: preset %q listed twice", c.Name, pr.Description)
 			}
-			seen[pr] = true
+			seen[pr.Description] = true
+			if pr.Target != nil {
+				checkPresetTarget(&p, fmt.Sprintf("category %q: preset %q", c.Name, pr.Description), pr.Target, potKinds, kidNames)
+			}
 		}
 	}
 	sources := map[string]MasterSpec{}
@@ -180,12 +229,18 @@ func (ds *Dataset) Validate() []string {
 			add("income source %q listed twice", s.Name)
 		}
 		sources[s.Name] = s
+		if s.SavingsPot != nil {
+			add("income source %q: savingsPot is only for categories", s.Name)
+		}
 		seen := map[string]bool{}
 		for _, pr := range s.Presets {
-			if seen[pr] {
-				add("income source %q: preset %q listed twice", s.Name, pr)
+			if seen[pr.Description] {
+				add("income source %q: preset %q listed twice", s.Name, pr.Description)
 			}
-			seen[pr] = true
+			seen[pr.Description] = true
+			if pr.Target != nil {
+				add("income source %q: preset %q has a target; income source presets cannot target a pot or kid", s.Name, pr.Description)
+			}
 		}
 	}
 
@@ -223,6 +278,10 @@ func (ds *Dataset) Validate() []string {
 					add("%s: income transaction on %q, which is not isItemized; the importer would flip it", where, itx.Source)
 				}
 				checkDateInYear(&p, where, "income transaction", itx.Date, y.Year)
+				checkStatus(&p, where, "income transaction", itx.Status, "received", "expected")
+				if itx.Status == "expected" && m.Month <= y.CloseThrough {
+					add("%s: expected income transaction in a closed month; closing refuses expected rows", where)
+				}
 			}
 			seenLine := map[string]bool{}
 			for _, bl := range m.BudgetLines {
@@ -242,6 +301,22 @@ func (ds *Dataset) Validate() []string {
 					add("%s: transaction on %q, which is not isItemized; the importer would flip it", where, tx.Category)
 				}
 				checkDateInYear(&p, where, "transaction", tx.Date, y.Year)
+				checkStatus(&p, where, "transaction", tx.Status, "paid", "expected")
+				if tx.Status == "expected" && m.Month <= y.CloseThrough {
+					add("%s: expected transaction in a closed month; closing refuses expected rows", where)
+				}
+				checkDestination(&p, where, tx, potKinds, kidNames)
+			}
+			for _, w := range m.Withdrawals {
+				if kind, ok := potKinds[w.Pot]; !ok {
+					add("%s: withdrawal references unknown pot %q", where, w.Pot)
+				} else if kind != "normal" {
+					add("%s: withdrawal from %s pot %q; withdrawals come from normal pots", where, kind, w.Pot)
+				}
+				if w.AmountCents <= 0 {
+					add("%s: withdrawal from %q of %d must be positive", where, w.Pot, w.AmountCents)
+				}
+				checkDateInYear(&p, where, "withdrawal", w.Date, y.Year)
 			}
 			if len(m.Splits) == 0 {
 				add("%s: no pot splits", where)
@@ -290,6 +365,73 @@ func (ds *Dataset) Validate() []string {
 		checkDate(&p, "kid ledger "+kl.Kid, kl.Date)
 	}
 	return p
+}
+
+// checkPresetTarget requires a target to name exactly one normal pot, or one
+// existing kid with an owner.
+func checkPresetTarget(p *[]string, where string, t *PresetTarget, potKinds map[string]string, kidNames map[string]bool) {
+	if (t.Pot != "") == (t.Kid != "") {
+		*p = append(*p, fmt.Sprintf("%s: target needs exactly one of pot or kid", where))
+		return
+	}
+	if t.Pot != "" {
+		if kind, ok := potKinds[t.Pot]; !ok || kind != "normal" {
+			*p = append(*p, fmt.Sprintf("%s: target pot %q is not a normal pot", where, t.Pot))
+		}
+		if t.Owner != "" {
+			*p = append(*p, fmt.Sprintf("%s: owner only applies to a kid target", where))
+		}
+		return
+	}
+	if !kidNames[t.Kid] {
+		*p = append(*p, fmt.Sprintf("%s: target kid %q is not a kid", where, t.Kid))
+	}
+	if t.Owner != "ours" && t.Owner != "theirs" {
+		*p = append(*p, fmt.Sprintf("%s: target kid %q needs owner ours or theirs, got %q", where, t.Kid, t.Owner))
+	}
+}
+
+// checkDestination validates a transaction's savings destination: at most one
+// of a pot or a kid, each naming an existing normal pot or kid, and a kid with
+// an owner. The category itself is checked by the caller (it must be itemized).
+func checkDestination(p *[]string, where string, tx TxSpec, potKinds map[string]string, kidNames map[string]bool) {
+	switch {
+	case tx.DestPot != "" && tx.DestKid != "":
+		*p = append(*p, fmt.Sprintf("%s: transaction %q names both destPot and destKid", where, tx.Description))
+		return
+	case tx.DestPot == "" && tx.DestKid == "":
+		if tx.DestOwner != "" {
+			*p = append(*p, fmt.Sprintf("%s: transaction %q has destOwner but no destKid", where, tx.Description))
+		}
+		return
+	case tx.DestPot != "":
+		if kind, ok := potKinds[tx.DestPot]; !ok || kind != "normal" {
+			*p = append(*p, fmt.Sprintf("%s: transaction %q: destPot %q does not name a normal savings pot", where, tx.Description, tx.DestPot))
+		}
+		if tx.DestOwner != "" {
+			*p = append(*p, fmt.Sprintf("%s: transaction %q: destOwner only applies to destKid", where, tx.Description))
+		}
+		return
+	}
+	if !kidNames[tx.DestKid] {
+		*p = append(*p, fmt.Sprintf("%s: transaction %q: destKid %q does not name a kid", where, tx.Description, tx.DestKid))
+	}
+	if tx.DestOwner != "ours" && tx.DestOwner != "theirs" {
+		*p = append(*p, fmt.Sprintf("%s: transaction %q: destKid %q needs destOwner ours or theirs, got %q", where, tx.Description, tx.DestKid, tx.DestOwner))
+	}
+}
+
+// checkStatus accepts an empty status (the default) or one of the allowed words.
+func checkStatus(p *[]string, where, what, status string, allowed ...string) {
+	if status == "" {
+		return
+	}
+	for _, a := range allowed {
+		if status == a {
+			return
+		}
+	}
+	*p = append(*p, fmt.Sprintf("%s: %s status %q must be one of %v", where, what, status, allowed))
 }
 
 func checkDateInYear(p *[]string, where, what, date string, year int) {
