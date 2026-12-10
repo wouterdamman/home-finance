@@ -10,7 +10,7 @@
 # `npm ci`, the vite build and the Go compile through an emulated arm64 CPU.
 # Keep it that way: a `RUN` in the final stage executes on the TARGET
 # architecture and would bring the emulation (and the slow build) back.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS frontend
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS frontend
 WORKDIR /app/frontend
 # .npmrc comes along explicitly (package*.json doesn't glob it) so the image
 # build honours ignore-scripts=true exactly like CI and local installs do —
