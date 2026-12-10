@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0](https://github.com/wouterdamman/home-finance/compare/v2.0.0...v2.1.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @tanstack/react-query to v5.108.5 ([#288](https://github.com/wouterdamman/home-finance/issues/288)) ([5dc7f87](https://github.com/wouterdamman/home-finance/commit/5dc7f878d09e4d8d7ecda5d7450a9d5bd34904a2))
+* **deps:** update frontend dependencies ([#284](https://github.com/wouterdamman/home-finance/issues/284)) ([4acefcb](https://github.com/wouterdamman/home-finance/commit/4acefcba707c85a4c428c44ba8a57104e611114c))
+* **deps:** update go dependencies ([#285](https://github.com/wouterdamman/home-finance/issues/285)) ([f5399ad](https://github.com/wouterdamman/home-finance/commit/f5399ad30749bd2ec8a21eb4dd44081c77075a92))
+* **deps:** update golang:1.27-alpine docker digest to cf2fc05 ([#286](https://github.com/wouterdamman/home-finance/issues/286)) ([7ba0089](https://github.com/wouterdamman/home-finance/commit/7ba008969ce0c94a268d6ccb5867f6cff58924eb))
+* **deps:** update module github.com/coreos/go-oidc/v3 to v3.22.0 ([#282](https://github.com/wouterdamman/home-finance/issues/282)) ([57fbc46](https://github.com/wouterdamman/home-finance/commit/57fbc465f1fd26d90d9336e9d0ad544fb5431364))
+* **deps:** update node.js to 454d0b0 ([#281](https://github.com/wouterdamman/home-finance/issues/281)) ([75c0d9c](https://github.com/wouterdamman/home-finance/commit/75c0d9ca3b1b8510fd8446fd920a00c11e5a0f7d))
+* **deps:** update node.js to 86e5f87 ([#289](https://github.com/wouterdamman/home-finance/issues/289)) ([ea1896c](https://github.com/wouterdamman/home-finance/commit/ea1896cbb7192247fff40739327cc80a79c515e1))
+
 ## [2.0.0](https://github.com/wouterdamman/home-finance/compare/v1.28.0...v2.0.0) (2026-12-05)
 
 
