@@ -48,6 +48,11 @@ jobs:
           # different, older toolchain than the one that ships. Keep this in
           # step with the Dockerfile's golang tag.
           go-version: '1.27'
+          # Without check-latest, setup-go settles for the runner image's
+          # cached 1.27.x, which can lag a security patch release (it served
+          # 1.27.4 after 1.27.5 fixed several net/http CVEs, so govulncheck
+          # failed against a toolchain we don't ship).
+          check-latest: true
           cache-dependency-path: backend/go.sum
 
       - name: go vet
@@ -140,6 +145,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
+          check-latest: true
           cache-dependency-path: backend/go.sum
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
