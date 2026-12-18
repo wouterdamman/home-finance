@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.0](https://github.com/wouterdamman/home-finance/compare/v2.1.0...v2.2.0) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** update base images ([#303](https://github.com/wouterdamman/home-finance/issues/303)) ([9b0638f](https://github.com/wouterdamman/home-finance/commit/9b0638f9a3464c1cb9ca3069a7d784feae2e7e2b))
+* **deps:** update base images ([#305](https://github.com/wouterdamman/home-finance/issues/305)) ([a3921f8](https://github.com/wouterdamman/home-finance/commit/a3921f86d88d79cf76d2dc9cfb2838768d60393b))
+* **deps:** update dependency @tabler/icons-react to v3.58.0 ([#301](https://github.com/wouterdamman/home-finance/issues/301)) ([0cf9c34](https://github.com/wouterdamman/home-finance/commit/0cf9c34ea95391d1e888568ef69dc139b3b4de99))
+* **deps:** update dependency i18next to v27.2.12 ([#299](https://github.com/wouterdamman/home-finance/issues/299)) ([50b40ef](https://github.com/wouterdamman/home-finance/commit/50b40efc3f8f848f22c7271b6a8fb9b44bd44966))
+* **deps:** update frontend dependencies ([#296](https://github.com/wouterdamman/home-finance/issues/296)) ([1e048f6](https://github.com/wouterdamman/home-finance/commit/1e048f63ecf665daae3baf39ad0a7e6e692075ba))
+* **deps:** update golang:1.27-alpine docker digest to 116c17d ([#295](https://github.com/wouterdamman/home-finance/issues/295)) ([8b83a67](https://github.com/wouterdamman/home-finance/commit/8b83a679027d90ed4a52706274ba6e00555b9a2c))
+
 ## [2.1.0](https://github.com/wouterdamman/home-finance/compare/v2.0.0...v2.1.0) (2026-12-12)
 
 
