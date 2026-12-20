@@ -22,7 +22,12 @@ image="${IMAGE_REF:-the live image}"
 dry_run="${DRY_RUN:-false}"
 : "${OWNER:?OWNER is required}"
 
-marker="Image scan: fixable vulnerabilities in the live image"
+# One issue per image: the image name is part of the title (and so of the
+# search), with the closing parenthesis keeping "home-finance" from matching
+# "home-finance-web".
+image_name="${image##*/}"
+image_name="${image_name%%:*}"
+marker="Image scan: fixable vulnerabilities in the live image (${image_name})"
 count="$(jq '[.Results[]?.Vulnerabilities[]?] | length' "$report")"
 existing="$(gh issue list --state open --search "\"${marker}\" in:title" \
   --json number,title -q "[.[] | select(.title | startswith(\"${marker}\"))][0].number // empty")"

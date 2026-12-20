@@ -38,9 +38,8 @@ services:
     profiles: ["full"]
     build:
       context: .
-      dockerfile: deploy/docker/Dockerfile
-    ports:
-      - "8080:8080"
+      dockerfile: deploy/docker/backend.Dockerfile
+    # No published port: the browser reaches the API through the web container.
     environment:
       DATABASE_URL: postgres://homefinance:homefinance@db:5432/homefinance?sslmode=disable
       OIDC_ISSUER_URL: http://dex.localhost:5556/dex
@@ -55,6 +54,22 @@ services:
         condition: service_healthy
       dex:
         condition: service_started
+
+  # Same split as production: the web container serves the SPA and proxies
+  # /api, /auth and /integrations to the api container. This is the port to
+  # open (http://localhost:8080) and the one the OIDC redirect URL points at.
+  web:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: deploy/docker/frontend.Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      BACKEND_URL: http://api:8080
+      PORT: "8080"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

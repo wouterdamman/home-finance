@@ -1,13 +1,17 @@
 {{- if .Values.networkPolicy.cilium.enabled }}
+# Two policies, one per pod type. The web pods are what the Gateway reaches;
+# the api pods are reachable only from the web pods (plus Prometheus), so a
+# compromised or misrouted pod elsewhere in the cluster cannot call the API
+# directly.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: {{ .Release.Name }}
+  name: {{ .Release.Name }}-web
   namespace: {{ .Release.Namespace }}
 spec:
   endpointSelector:
     matchLabels:
-      app: {{ .Release.Name }}
+      app: {{ .Release.Name }}-web
 
   ingress:
     {{- with .Values.networkPolicy.cilium.gatewayIngress }}
@@ -58,6 +62,50 @@ spec:
               protocol: TCP
     {{- end }}
     {{- end }}
+
+  # DNS and the api pods, nothing else: the web server holds no secrets and
+  # has no reason to reach the internet or the database.
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app: {{ .Release.Name }}-api
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app: {{ .Release.Name }}-api
+
+  ingress:
+    # Only the web pods (the in-cluster hop behind the Gateway) may call the API.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            app: {{ .Release.Name }}-web
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: {{ .Values.networkPolicy.cilium.prometheusNamespace }}

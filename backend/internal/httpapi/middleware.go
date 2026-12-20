@@ -44,7 +44,7 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'"
 
-// securityHeaders sets the response headers the app previously shipped without
+// SecurityHeaders returns middleware that sets the response headers the app previously shipped without
 // entirely. frame-ancestors/X-Frame-Options is the load-bearing one: most
 // mutations are not step-up-reauth gated, so without it a logged-in user can be
 // clickjacked into a one-click destructive action through a framing page — and
@@ -53,19 +53,27 @@ const contentSecurityPolicy = "default-src 'self'; " +
 //
 // /api/docs sets its own policy (it renders a third-party API-reference bundle)
 // and is skipped here.
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/docs" {
-			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
-		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
-		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-		next.ServeHTTP(w, r)
-	})
+//
+// Exported so cmd/web (which serves the SPA in production) sends the identical
+// set; only Permissions-Policy differs per binary.
+func SecurityHeaders(permissionsPolicy string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/docs" {
+				w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+			}
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "same-origin")
+			w.Header().Set("Permissions-Policy", permissionsPolicy)
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			next.ServeHTTP(w, r)
+		})
+	}
 }
+
+// APIPermissionsPolicy is what the API (and the SPA when served by it) sends.
+const APIPermissionsPolicy = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
 
 // apiNotFound returns a JSON 404 for unmatched /api paths. chi propagates the
 // root router's NotFound handler into already-registered sub-routers, so

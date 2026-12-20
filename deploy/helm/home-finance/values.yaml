@@ -8,7 +8,26 @@ image:
 # release namespace, e.g. [{name: ghcr-pull-secret}].
 imagePullSecrets: []
 
+# `image` above is the API. replicaCount applies to it.
 replicaCount: 1
+
+# --- Web (SPA + reverse proxy) -----------------------------------------------
+# Second Deployment: serves the built frontend and proxies /api, /auth and
+# /integrations to the api Service. The Service named after the release (what
+# the Gateway targets) selects these pods. Both tags move together with each
+# release (release-please bumps every line carrying its version marker).
+web:
+  image:
+    repository: ghcr.io/wouterdamman/home-finance-web
+    tag: 2.2.0 # x-release-please-version
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
 
 # --- ServiceAccount ----------------------------------------------------------
 # The app makes zero Kubernetes API calls, so it gets its own ServiceAccount
