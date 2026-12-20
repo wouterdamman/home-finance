@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/wouterdamman/home-finance/internal/httpapi"
@@ -41,7 +43,7 @@ func ParseBackendURL(raw string) (*url.URL, error) {
 
 // New builds the handler. staticDir must be the built SPA; backend the API.
 func New(staticDir string, backend *url.URL) http.Handler {
-	static := httpapi.SecurityHeaders(PermissionsPolicy)(cacheControl(httpapi.SPAHandler(staticDir)))
+	static := httpapi.SecurityHeaders(PermissionsPolicy)(cacheControl(staticDir, httpapi.SPAHandler(staticDir)))
 
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -56,6 +58,7 @@ func New(staticDir string, backend *url.URL) http.Handler {
 			// instead of replacing them with this pod's view (the Gateway's IP,
 			// scheme http).
 			pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+			pr.Out.Header.Del("Forwarded")
 			pr.SetXForwarded()
 			if v := pr.In.Header.Get("X-Forwarded-Proto"); v != "" {
 				pr.Out.Header.Set("X-Forwarded-Proto", v)
@@ -115,43 +118,23 @@ func singleJoin(base, p string) string {
 // else (index.html, SPA fallbacks, the service worker, the manifest) must be
 // revalidated or an installed PWA would keep running a stale shell.
 //
-// A missing /assets/ file falls back to index.html (HTML, 200); caching that
-// as immutable would poison the URL for a year, so immutable only applies to
-// non-HTML responses.
-func cacheControl(next http.Handler) http.Handler {
+// A missing /assets/ file falls back to index.html; caching that as immutable
+// would poison the URL for a year, so immutable is decided up front on the
+// file actually existing (not from the response, which a 304 leaves bare).
+func cacheControl(staticDir string, next http.Handler) http.Handler {
+	root, err := filepath.Abs(staticDir)
+	if err != nil {
+		root = staticDir
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(&cacheWriter{ResponseWriter: w, assets: strings.HasPrefix(cleanPath(r.URL.Path), "/assets/")}, r)
+		cleaned := cleanPath(r.URL.Path)
+		cc := "no-cache"
+		if strings.HasPrefix(cleaned, "/assets/") && !strings.HasSuffix(cleaned, "/") {
+			if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(cleaned))); err == nil && !st.IsDir() {
+				cc = "public, max-age=31536000, immutable"
+			}
+		}
+		w.Header().Set("Cache-Control", cc)
+		next.ServeHTTP(w, r)
 	})
 }
-
-type cacheWriter struct {
-	http.ResponseWriter
-	assets bool
-	done   bool
-}
-
-func (c *cacheWriter) WriteHeader(status int) {
-	if !c.done {
-		c.done = true
-		h := c.Header()
-		html := strings.HasPrefix(h.Get("Content-Type"), "text/html")
-		ok := status == http.StatusOK || status == http.StatusPartialContent || status == http.StatusNotModified
-		if c.assets && ok && !html {
-			h.Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			h.Set("Cache-Control", "no-cache")
-		}
-	}
-	c.ResponseWriter.WriteHeader(status)
-}
-
-func (c *cacheWriter) Write(b []byte) (int, error) {
-	if !c.done {
-		c.WriteHeader(http.StatusOK)
-	}
-	return c.ResponseWriter.Write(b)
-}
-
-// Unwrap lets http.ResponseController (and ServeContent's optimisations) reach
-// the underlying writer.
-func (c *cacheWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
