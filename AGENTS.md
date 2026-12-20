@@ -232,6 +232,15 @@ re-enables updates on `release/*` after the rule that disables them there.)
 A base-image CVE has no advisory, so Renovate opens no PR for it: `image-scan.yml` scans
 the live image daily and opens an issue; an urgent one needs a hotfix prepared by hand.
 
+**First release with the web image (one time).** The release that introduces the two-pod
+layout is the first to push `ghcr.io/wouterdamman/home-finance-web`, and a new GHCR package
+starts out private. The cluster pulls without credentials, and bumping the homelab pin
+prunes the old single Deployment while the `home-finance` Service switches to the web pods,
+so a private web image is a full outage with nothing to fall back to. After that release
+finishes and before bumping the pin: set the package to public, give the repository Actions
+access in its package settings (the cleanup job needs it), and confirm an anonymous pull works
+with `docker buildx imagetools inspect ghcr.io/wouterdamman/home-finance-web:<version>`.
+
 **Moving parts**
 - `release.yml`: release-please (on `main` and `release/**`, `target-branch` = the branch it
   runs on), image build, cleanup, and the `release-branch` job. `latest` only moves for the
