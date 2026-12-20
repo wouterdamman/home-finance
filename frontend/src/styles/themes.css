@@ -40,7 +40,6 @@
   --hf-soft: rgba(18,184,134,.15);
   --hf-red-soft: rgba(250,82,82,.15);
   --hf-blue-soft: rgba(34,139,230,.18);
-  --hf-grid: rgba(255,255,255,.035);
 }
 
 :root[data-hf-theme="dark"][data-mantine-color-scheme] {
@@ -82,7 +81,6 @@
   --hf-soft: rgba(56,217,169,.16);
   --hf-red-soft: rgba(255,135,135,.16);
   --hf-blue-soft: rgba(116,192,252,.18);
-  --hf-grid: rgba(255,255,255,.04);
 }
 
 :root[data-hf-theme="grey"][data-mantine-color-scheme] {
@@ -124,7 +122,6 @@
   --hf-soft: #e6fcf5;
   --hf-red-soft: #fff5f5;
   --hf-blue-soft: #e7f5ff;
-  --hf-grid: rgba(0,0,0,.035);
 }
 
 :root[data-hf-theme="light"][data-mantine-color-scheme] {
@@ -166,7 +163,6 @@
   --hf-soft: #dff5ea;
   --hf-red-soft: #fbe4e1;
   --hf-blue-soft: #e2ecfa;
-  --hf-grid: rgba(60,40,20,.04);
 }
 
 :root[data-hf-theme="pastel"][data-mantine-color-scheme] {
@@ -195,9 +191,5 @@ html {
 
 body {
   background-color: var(--hf-bg, var(--mantine-color-body));
-  background-image:
-    linear-gradient(var(--hf-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--hf-grid) 1px, transparent 1px);
-  background-size: 32px 32px;
   color: var(--hf-text, var(--mantine-color-text));
 }

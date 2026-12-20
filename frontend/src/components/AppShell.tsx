@@ -82,8 +82,6 @@ export default function AppShell() {
       styles={{
         main: {
           backgroundColor: 'var(--hf-bg)',
-          backgroundImage: 'linear-gradient(var(--hf-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hf-grid) 1px, transparent 1px)',
-          backgroundSize: '32px 32px',
         },
       }}
     >
@@ -136,7 +134,7 @@ export default function AppShell() {
               wrap="nowrap"
               style={{ border: '1px solid var(--hf-border)', borderRadius: 12, padding: '8px 6px 8px 10px' }}
             >
-              <UnstyledButton component={RouterNavLink} to="/settings" aria-label={t('shell.profile')} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
+              <UnstyledButton component={RouterNavLink} to="/settings?section=profile" aria-label={t('shell.profile')} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
                 <Group gap={12} wrap="nowrap">
                   <Avatar src={user.avatarUrl ?? undefined} size={32} radius="xl" color="emerald">{displayName ? displayName[0].toUpperCase() : '?'}</Avatar>
                   <Stack gap={0} style={{ minWidth: 0 }}>
