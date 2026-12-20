@@ -29,7 +29,7 @@
 
 ## Web server (`home-finance-web` image)
 
-Production runs two containers. The web image serves the built SPA and reverse-proxies `/api/`, `/auth/` and `/integrations/` to the API; nothing else reaches the API. It has no secrets and no database access.
+Production runs two containers. The web image serves the built SPA and reverse-proxies `/api/` and `/auth/` to the API; nothing else reaches the API. It has no secrets and no database access.
 
 | Variable | Default | Description |
 |---|---|---|

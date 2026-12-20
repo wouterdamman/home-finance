@@ -24,7 +24,7 @@ const PermissionsPolicy = "camera=(), microphone=(), geolocation=(self), interes
 
 // proxiedPrefixes are the only paths that reach the backend. Everything else
 // (notably the backend's own /healthz and /readyz) is answered here.
-var proxiedPrefixes = []string{"/api", "/auth", "/integrations"}
+var proxiedPrefixes = []string{"/api", "/auth"}
 
 // ParseBackendURL validates BACKEND_URL: an absolute http(s) URL with a host.
 func ParseBackendURL(raw string) (*url.URL, error) {

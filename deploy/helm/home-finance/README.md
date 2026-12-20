@@ -2,7 +2,7 @@
 
 ## Two deployments
 
-The chart runs two Deployments from two images: `<release>-web` (`web.image`, serves the SPA and proxies `/api/`, `/auth/`, `/integrations/`) and `<release>-api` (`image`, the Go API). The Service named `<release>` selects the web pods, so a Gateway/Ingress that targets it needs no change; `<release>-api` is a ClusterIP Service used only by the web pods. With `networkPolicy.cilium.enabled`, `gatewayIngress` applies to the web pods, the API accepts ingress from the web pods (and Prometheus), and the web pods can egress only to DNS and the API. Set `web.image.tag` together with `image.tag`.
+The chart runs two Deployments from two images: `<release>-web` (`web.image`, serves the SPA and proxies `/api/` and `/auth/`) and `<release>-api` (`image`, the Go API). The Service named `<release>` selects the web pods, so a Gateway/Ingress that targets it needs no change; `<release>-api` is a ClusterIP Service used only by the web pods. With `networkPolicy.cilium.enabled`, `gatewayIngress` applies to the web pods, the API accepts ingress from the web pods (and Prometheus), and the web pods can egress only to DNS and the API. Set `web.image.tag` together with `image.tag`.
 
 Ships with two supported modes, selected purely by values — no template forking
 needed.

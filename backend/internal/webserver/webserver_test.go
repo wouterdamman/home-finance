@@ -64,7 +64,7 @@ func TestPrefixRouting(t *testing.T) {
 	var seen []string
 	h := newHandler(t, &seen)
 
-	proxied := []string{"/api/me", "/auth/login", "/integrations/x", "/api", "/api/", "/foo/../api/x", "/foo/%2e%2e/api/x", "//api/x", "/./api/x", "/auth/../api/me"}
+	proxied := []string{"/api/me", "/auth/login", "/api", "/api/", "/foo/../api/x", "/foo/%2e%2e/api/x", "//api/x", "/./api/x", "/auth/../api/me"}
 	for _, p := range proxied {
 		seen = nil
 		rec := do(h, "GET", p)
