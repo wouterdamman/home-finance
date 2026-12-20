@@ -274,9 +274,9 @@ export default function YearDashboard() {
       )}
 
       <Group gap="lg" align="flex-start" wrap="wrap">
-        <Paper withBorder style={{ ...cardStyle, flex: '3 1 520px', minWidth: 0, overflow: 'hidden' }}>
+        <Paper withBorder style={{ ...cardStyle, flex: '3 1 640px', minWidth: 0, overflow: 'hidden' }}>
           <Table.ScrollContainer minWidth={500}>
-            <Table highlightOnHover verticalSpacing="xs" horizontalSpacing="lg">
+            <Table highlightOnHover verticalSpacing="xs" horizontalSpacing="md">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t('yearDash.month')}</Table.Th>
