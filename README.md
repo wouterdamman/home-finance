@@ -58,7 +58,7 @@ short summary on purpose.
 | Frontend | React 19, Vite, Mantine v9, TanStack Query v5 |
 | Database | PostgreSQL (CloudNativePG in prod) |
 | Auth | OIDC/BFF — HttpOnly session cookie |
-| Deploy | Kubernetes + Helm, GHCR image |
+| Deploy | Kubernetes + Helm, two GHCR images: `home-finance` (API) and `home-finance-web` (SPA server + reverse proxy) |
 
 ## Quick start (local dev)
 

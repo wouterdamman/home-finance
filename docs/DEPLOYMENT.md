@@ -15,7 +15,7 @@
 | `OIDC_REDIRECT_URL` | — | OAuth callback URL |
 | `ALLOWED_EMAILS` | — | Comma-separated allowlist (empty = all) |
 | `INITIAL_ADMIN_EMAILS` | — | Comma-separated emails granted `role=admin` on first login (upsert only — doesn't override a role changed later in Settings > Users) |
-| `STATIC_DIR` | — | Path to frontend dist (empty = no SPA serving) |
+| `STATIC_DIR` | — | API only: path to frontend dist (empty = no SPA serving; unused in production, where the web image serves the SPA) |
 | `SESSION_SECURE` | `true` | `Secure` flag on the session cookie — `false` only for plain-HTTP local dev |
 | `SESSION_LIFETIME` | `168h` | Absolute cap on a session, as a Go duration. Must be positive |
 | `SESSION_IDLE_TIMEOUT` | `24h` | Expires a session this long after the last request. Must be positive and not exceed `SESSION_LIFETIME` |
@@ -27,9 +27,21 @@
 | `S3_USE_SSL` | `true` | Use HTTPS to reach the S3 endpoint |
 | `AUDIT_EXPORT_INTERVAL` | — | Go duration string (`"10s"`, `"1h"`, `"12h"`) for periodic audit-log export to S3 — the only feature that uses S3. Empty disables it; requires S3 to also be configured |
 
+## Web server (`home-finance-web` image)
+
+Production runs two containers. The web image serves the built SPA and reverse-proxies `/api/`, `/auth/` and `/integrations/` to the API; nothing else reaches the API. It has no secrets and no database access.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | HTTP listen port |
+| `STATIC_DIR` | `/app/dist` (set in the image) | Built frontend; required |
+| `BACKEND_URL` | — | Absolute http(s) URL of the API, e.g. `http://home-finance-api.<ns>.svc:80`; required, the process refuses to start if it is missing or invalid |
+
+`GET /healthz` is answered by the web server itself. In the Helm chart the Service named after the release selects the web pods (the Gateway/Ingress target is unchanged) and `<release>-api` selects the API pods.
+
 ## Releasing
 
-Push a `v*` tag → GitHub Actions builds a multi-arch image, pushes to `ghcr.io/wouterdamman/home-finance`, creates a GitHub release, and bumps the Helm chart version on `main`.
+Push a `v*` tag → GitHub Actions builds two multi-arch images, pushes them to `ghcr.io/wouterdamman/home-finance` (API) and `ghcr.io/wouterdamman/home-finance-web` (frontend), creates a GitHub release, and bumps the Helm chart version on `main`.
 
 ```bash
 git tag v1.0.0
