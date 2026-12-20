@@ -15,7 +15,7 @@ import { useTrendsYears, useTrendsCategoryTotals, useTrendsIncomeSources, useTre
 import type { TrendsFilter } from '../lib/trendsFilter'
 import { loadTrendsFilter, saveTrendsFilter } from '../lib/trendsFilter'
 import type { Widget, WidgetConfig, WidgetWidth, WidgetHeight } from '../lib/trendsDashboard'
-import { loadDashboard, saveDashboard, parseWidgets, defaultWidgets, newWidget } from '../lib/trendsDashboard'
+import { loadDashboard, saveDashboard, parseWidgets, defaultWidgets, newWidget, shouldGenerateDefaultBoard } from '../lib/trendsDashboard'
 import { useServerTrendsDashboard, useSaveTrendsDashboard } from '../api/hooks/useTrendsDashboard'
 import type { CategoryTotalsCategory, TrendsIncomeSourcesSource, TrendsPotBalancesPot } from '../api/types'
 import WidgetFrame from '../components/trends/WidgetFrame'
@@ -177,7 +177,8 @@ export default function Trends() {
   useEffect(() => {
     // Wait for the server answer so first-time defaults can't be generated
     // (and pushed) over a board saved from another browser.
-    if (dashboard === null && categoryQuery.data && !serverQuery.isPending) {
+    const server = serverQuery.isError ? null : { pending: serverQuery.isPending, widgets: serverQuery.data?.widgets }
+    if (categoryQuery.data && shouldGenerateDefaultBoard(dashboard, server)) {
       const lastYear = registeredYears.length > 0 ? Math.max(...registeredYears) : new Date().getFullYear()
       // Exclude the synthetic "Uncategorised" bucket (id 0, label-only
       // budget lines) from the default dashboard's auto-picked top
@@ -193,7 +194,7 @@ export default function Trends() {
       setDashboard(generated)
       persistDashboard(generated)
     }
-  }, [dashboard, registeredYears, categoryQuery.data, serverQuery.isPending, persistDashboard])
+  }, [dashboard, registeredYears, categoryQuery.data, serverQuery.isPending, serverQuery.isError, serverQuery.data, persistDashboard])
 
   useEffect(() => {
     if (filter === null && !registeredYearsQuery.isLoading) {

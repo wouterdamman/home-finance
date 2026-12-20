@@ -309,6 +309,24 @@ export function parseWidgets(input: unknown): Widget[] | null {
   return out
 }
 
+// Decides whether the Trends page should generate (and push) a default
+// board. Only when there is no board anywhere: none in this browser's cache
+// and none on the server. The server copy must be checked here, not just the
+// page's `dashboard` state: when the cache is empty (a new device, or right
+// after logout, which purges it) the server pull and this decision run in the
+// same effect flush, so `dashboard` is still null even though the server board
+// is about to be applied. Deciding on state alone pushed the defaults over the
+// user's saved board.
+export function shouldGenerateDefaultBoard(
+  local: Widget[] | null,
+  server: { pending: boolean; widgets: unknown } | null,
+): boolean {
+  if (local !== null) return false
+  if (server === null) return true // server copy unavailable (request failed)
+  if (server.pending) return false
+  return parseWidgets(server.widgets) === null
+}
+
 export function loadDashboard(): Widget[] | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
