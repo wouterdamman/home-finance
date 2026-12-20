@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { Group, Stack, Text } from '@mantine/core'
-import { IconHome, IconChartLine, IconPigMoney, IconUsers, IconSettings } from '@tabler/icons-react'
+import { IconHome, IconChartLine, IconPigMoney, IconUsers, IconUser } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import { useCurrentYear } from '../api/hooks/useCurrentYear'
 
@@ -48,9 +48,9 @@ export default function BottomTabBar() {
     },
     {
       key: 'settings',
-      label: t('settings.title'),
-      icon: IconSettings,
-      to: '/settings',
+      label: t('shell.profile'),
+      icon: IconUser,
+      to: '/settings?section=profile',
       isActive: (p) => p.startsWith('/settings'),
     },
   ]
@@ -70,11 +70,11 @@ export default function BottomTabBar() {
             align="center"
             justify="center"
             gap={2}
-            py={6}
-            style={{ textDecoration: 'none', color: active ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-dimmed)' }}
+            py={6} mih={48}
+            style={{ textDecoration: 'none', color: active ? 'var(--hf-accent)' : 'var(--hf-text2)' }}
           >
             <Icon size={22} stroke={active ? 2.2 : 1.8} />
-            <Text fz={10} fw={active ? 600 : 400} style={{ whiteSpace: 'nowrap' }}>{tab.label}</Text>
+            <Text fz={11} fw={active ? 600 : 500} style={{ whiteSpace: 'nowrap' }}>{tab.label}</Text>
           </Stack>
         )
       })}

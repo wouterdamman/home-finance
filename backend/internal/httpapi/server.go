@@ -14,6 +14,7 @@ import (
 	"github.com/wouterdamman/home-finance/internal/auth"
 	"github.com/wouterdamman/home-finance/internal/avatarstorage"
 	"github.com/wouterdamman/home-finance/internal/config"
+	"github.com/wouterdamman/home-finance/internal/httpsec"
 )
 
 type Server struct {
@@ -42,7 +43,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 	// limiter to an unauthenticated route would need a trusted-proxy-aware
 	// client IP first — not this.
 	r.Use(middleware.Recoverer)
-	r.Use(securityHeaders)
+	r.Use(SecurityHeaders(APIPermissionsPolicy))
 	r.Use(bodyLimit)
 	r.Use(sm.LoadAndSave)
 
@@ -226,7 +227,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 	})
 
 	if cfg.StaticDir != "" {
-		r.NotFound(SPAHandler(cfg.StaticDir).ServeHTTP)
+		r.NotFound(httpsec.SPAHandler(cfg.StaticDir).ServeHTTP)
 	}
 	return r
 }

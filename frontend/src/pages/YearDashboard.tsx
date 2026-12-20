@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Title, Table, Text, Button, Group, Skeleton, Alert, Badge, SimpleGrid, Paper, ActionIcon, ScrollArea, Stack } from '@mantine/core'
+import { Title, Table, Text, Button, Group, Skeleton, Alert, Badge, SimpleGrid, Paper, ActionIcon, ScrollArea, Stack, Progress, UnstyledButton } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { CompositeChart } from '@mantine/charts'
 import { notifications } from '@mantine/notifications'
@@ -14,7 +14,6 @@ import { getErrorMessage } from '../api/client'
 import { formatCents, formatCentsCompact } from '../lib/money'
 import { niceAxisTicksSigned, categoryTickInterval } from '../lib/chartAxis'
 import { useChartPalette } from '../contexts/ChartPaletteContext'
-import HeroStat from '../components/mobile/HeroStat'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 
 const MONTHS_NL = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Aug','Sep','Okt','Nov','Dec']
@@ -44,7 +43,6 @@ export default function YearDashboard() {
   if (!data) return null
 
   const isLocked = data.locked
-  const totalPotBalance = data.potBalances.reduce((sum, p) => sum + p.balanceCents, 0)
   const locale = i18n.language.startsWith('nl') ? 'nl-NL' : 'en-US'
   const savingsPotBalances = data.potBalances.filter((p) => p.kind !== 'carryover')
   const hasPrevYear = (years ?? []).includes(y - 1)
@@ -77,6 +75,15 @@ export default function YearDashboard() {
     })
   }
 
+  const monthsWithData = data.months.filter((m) => m.periodId).length
+  const closedCount = data.months.filter((m) => m.status === 'closed').length
+  const avgDivisor = Math.max(monthsWithData, 1)
+  const surplusPct = data.yearIncomeTotalCents > 0 ? Math.round((data.yearSurplusCents / data.yearIncomeTotalCents) * 100) : 0
+  const savedTotal = savingsPotBalances.reduce((sum, p) => sum + p.balanceCents, 0)
+  const nextOpen = data.months.find((m) => m.periodId && m.status !== 'closed')
+  const cardStyle = { background: 'var(--hf-surface)', borderColor: 'var(--hf-border)', borderRadius: 14 }
+  const navBtnStyle = { background: 'var(--hf-surface)', borderColor: 'var(--hf-border)', color: 'var(--hf-text2)' }
+
   if (isMobile) {
     return (
       <Stack gap="md">
@@ -93,27 +100,25 @@ export default function YearDashboard() {
           </ActionIcon>
         </Group>
 
-        <HeroStat label={t('pots.balance')} value={<MoneyText cents={totalPotBalance} span fw={800} size="2.5rem" colored />} />
-
-        <SimpleGrid cols={3}>
-          <Stack gap={0} align="center">
-            <Text size="xs" c="dimmed">{t('year.income')}</Text>
-            <MoneyText cents={data.yearIncomeTotalCents} fw={600} size="sm" />
-          </Stack>
-          <Stack gap={0} align="center">
-            <Text size="xs" c="dimmed">{t('year.expenses')}</Text>
-            <MoneyText cents={data.yearExpenseTotalCents} fw={600} size="sm" />
-          </Stack>
-          <Stack gap={0} align="center">
-            <Text size="xs" c="dimmed">{t('year.surplus')}</Text>
-            <MoneyText cents={data.yearSurplusCents} fw={600} size="sm" />
-          </Stack>
+        <SimpleGrid cols={2} spacing="sm" component="section" aria-label={t('yearDash.totals')}>
+          {[
+            { label: t('year.income'), cents: data.yearIncomeTotalCents, color: undefined },
+            { label: t('year.expenses'), cents: data.yearExpenseTotalCents, color: 'var(--hf-red)' },
+            { label: t('year.surplus'), cents: data.yearSurplusCents, color: data.yearSurplusCents < 0 ? 'var(--hf-red)' : 'var(--hf-accent)' },
+            { label: t('yearDash.saved'), cents: savedTotal, color: undefined },
+          ].map((k) => (
+            <Paper key={k.label} withBorder p="sm" style={cardStyle}>
+              <Text fz={12} c="var(--hf-text2)">{k.label}</Text>
+              <MoneyText cents={k.cents} fz={20} fw={700} c={k.color} />
+            </Paper>
+          ))}
         </SimpleGrid>
 
         {chartData.some((d) => d[t('year.income')] || d[t('year.expenses')]) && (
-          <Paper shadow="xs" p="sm" withBorder>
+          <Paper p="sm" withBorder style={cardStyle}>
             <CompositeChart
               h={160}
+              gridColor="var(--hf-border)"
               data={chartData}
               dataKey="month"
               withLegend={false}
@@ -133,7 +138,7 @@ export default function YearDashboard() {
           <ScrollArea type="auto" offsetScrollbars>
             <Group wrap="nowrap" gap="sm">
               {savingsPotBalances.map((p) => (
-                <Paper key={p.potId} component={Link} to={`/pots/${p.potId}`} shadow="xs" p="sm" withBorder miw={140} style={{ textDecoration: 'none', color: 'inherit' }}>
+                <Paper key={p.potId} component={Link} to={`/pots/${p.potId}`} p="sm" withBorder miw={140} style={{ ...cardStyle, textDecoration: 'none', color: 'inherit' }}>
                   <Text size="xs" c="dimmed" truncate>{p.name}</Text>
                   <MoneyText cents={p.balanceCents} fw={700} />
                 </Paper>
@@ -197,14 +202,29 @@ export default function YearDashboard() {
     )
   }
 
+  const kpi = (label: string, cents: number, sub: string, color?: string) => (
+    <Paper withBorder p="md" px="lg" style={cardStyle}>
+      <Text fz={13} c="var(--hf-text2)">{label}</Text>
+      <MoneyText cents={cents} fz={26} fw={700} style={{ letterSpacing: '-0.01em' }} c={color} />
+      <Text fz={12} c="var(--hf-muted)">{sub}</Text>
+    </Paper>
+  )
+
   return (
-    <>
-      <Group justify="space-between" mb="md">
-        <Group gap="sm">
-          <Title order={2}>{t('year.title', { year: y })}</Title>
-          {isLocked && <Badge color="red">{t('year.locked')}</Badge>}
-        </Group>
-        <Group gap="xs">
+    <Stack gap="lg" maw={1240}>
+      <Group gap="md" wrap="wrap">
+        <ActionIcon variant="default" size={40} radius="md" style={navBtnStyle} disabled={!hasPrevYear} aria-label={t('year.prevYear')} onClick={() => navigate(`/years/${y - 1}`)}>
+          <IconChevronLeft size={18} />
+        </ActionIcon>
+        <Title order={1} fz={28} style={{ letterSpacing: '-0.02em' }}>{t('year.title', { year: y })}</Title>
+        <ActionIcon variant="default" size={40} radius="md" style={navBtnStyle} disabled={!hasNextYear} aria-label={t('year.nextYear')} onClick={() => navigate(`/years/${y + 1}`)}>
+          <IconChevronRight size={18} />
+        </ActionIcon>
+        <Badge variant="outline" size="lg" color="gray" tt="none" fw={400} style={{ color: 'var(--hf-text2)', borderColor: 'var(--hf-border)' }}>
+          {t('yearDash.closedCount', { closed: closedCount, total: 12 })}
+        </Badge>
+        {isLocked && <Badge color="red">{t('year.locked')}</Badge>}
+        <Group gap="xs" ml="auto">
           {isAdmin && (
             isLocked ? (
               <Button size="xs" color="orange" variant="subtle" onClick={() => setUnlockModalOpen(true)}>
@@ -216,34 +236,31 @@ export default function YearDashboard() {
               </Button>
             )
           )}
+          {nextOpen && (
+            <Button component={Link} to={`/months/${y}/${nextOpen.month}`} size="md">
+              {t('yearDash.goToMonth', { month: months[nextOpen.month - 1] })}
+            </Button>
+          )}
         </Group>
       </Group>
 
-      <SimpleGrid cols={{ base: 2, sm: 4 }} mb="lg">
-        <Paper shadow="xs" p="md" withBorder>
-          <Text size="xs" c="dimmed">{t('year.income')}</Text>
-          <MoneyText cents={data.yearIncomeTotalCents} size="lg" fw={700} />
-        </Paper>
-        <Paper shadow="xs" p="md" withBorder>
-          <Text size="xs" c="dimmed">{t('year.expenses')}</Text>
-          <MoneyText cents={data.yearExpenseTotalCents} size="lg" fw={700} />
-        </Paper>
-        <Paper shadow="xs" p="md" withBorder>
-          <Text size="xs" c="dimmed">{t('year.surplus')}</Text>
-          <MoneyText cents={data.yearSurplusCents} size="lg" fw={700} colored />
-        </Paper>
-        <Paper shadow="xs" p="md" withBorder>
-          <Text size="xs" c="dimmed">{t('pots.balance')}</Text>
-          <MoneyText cents={totalPotBalance} size="lg" fw={700} />
-        </Paper>
+      <SimpleGrid cols={{ base: 2, md: 4 }} spacing="md" component="section" aria-label={t('yearDash.totals')}>
+        {kpi(t('year.income'), data.yearIncomeTotalCents, t('yearDash.avgPerMonth', { amount: formatCents(Math.round(data.yearIncomeTotalCents / avgDivisor), locale) }))}
+        {kpi(t('year.expenses'), data.yearExpenseTotalCents, t('yearDash.avgPerMonth', { amount: formatCents(Math.round(data.yearExpenseTotalCents / avgDivisor), locale) }), 'var(--hf-red)')}
+        {kpi(t('year.surplus'), data.yearSurplusCents, t('yearDash.pctOfIncome', { percent: surplusPct }), data.yearSurplusCents < 0 ? 'var(--hf-red)' : 'var(--hf-accent)')}
+        {kpi(t('yearDash.totalSaved'), savedTotal, t('yearDash.inPots', { count: savingsPotBalances.length }))}
       </SimpleGrid>
 
       {chartData.some((d) => d[t('year.income')] || d[t('year.expenses')]) && (
-        <Paper shadow="xs" p="md" withBorder mb="lg">
+        <Paper withBorder p="lg" style={cardStyle}>
+          <Title order={2} fz={16} fw={600} mb="md">{t('yearDash.perMonth')}</Title>
           <CompositeChart
             h={260}
             data={chartData}
             dataKey="month"
+            withLegend
+            legendProps={{ verticalAlign: 'top', height: 36 }}
+            gridColor="var(--hf-border)"
             valueFormatter={(v) => formatCents(Math.round(v * 100), locale)}
             xAxisProps={chartXAxisProps}
             yAxisProps={chartYAxisProps}
@@ -256,79 +273,97 @@ export default function YearDashboard() {
         </Paper>
       )}
 
-      {savingsPotBalances.length > 0 && (
-        <SimpleGrid cols={{ base: 2, sm: 3, md: 4 }} mb="lg">
-          {savingsPotBalances.map((p) => (
-            <Paper key={p.potId} component={Link} to={`/pots/${p.potId}`} shadow="xs" p="sm" withBorder style={{ textDecoration: 'none', color: 'inherit' }}>
-              <Group justify="space-between" wrap="nowrap">
-                <Text size="sm" fw={600}>{p.name}</Text>
-                <MoneyText cents={p.balanceCents} fw={700} />
-              </Group>
-            </Paper>
-          ))}
-        </SimpleGrid>
-      )}
+      <Group gap="lg" align="flex-start" wrap="wrap">
+        <Paper withBorder style={{ ...cardStyle, flex: '3 1 640px', minWidth: 0, overflow: 'hidden' }}>
+          <Table.ScrollContainer minWidth={500}>
+            <Table highlightOnHover verticalSpacing="xs" horizontalSpacing="md">
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>{t('yearDash.month')}</Table.Th>
+                  <Table.Th ta="right">{t('year.income')}</Table.Th>
+                  <Table.Th ta="right">{t('year.expenses')}</Table.Th>
+                  <Table.Th ta="right">{t('year.withdrawals')}</Table.Th>
+                  <Table.Th ta="right">{t('year.surplus')}</Table.Th>
+                  <Table.Th ta="right">{t('common.status')}</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {data.months.map((m) => (
+                  <Table.Tr key={m.month}>
+                    <Table.Td>
+                      {m.periodId ? (
+                        <Text component={Link} to={`/months/${y}/${m.month}`} fw={m.status === 'closed' ? 500 : 600} c={m.status === 'closed' ? 'var(--hf-text)' : 'var(--hf-accent)'} style={{ textDecoration: 'none' }}>
+                          {months[m.month - 1]}{m.status !== 'closed' && <span aria-hidden="true"> →</span>}
+                        </Text>
+                      ) : (
+                        <Group gap="xs">
+                          <Text c="dimmed">{months[m.month - 1]}</Text>
+                          {!isLocked && (
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              loading={createPeriod.isPending}
+                              onClick={() => createPeriod.mutate({ year: y, month: m.month })}
+                            >
+                              + {t('year.createMonth')}
+                            </Button>
+                          )}
+                        </Group>
+                      )}
+                    </Table.Td>
+                    <Table.Td ta="right"><MoneyText cents={m.incomeTotalCents} /></Table.Td>
+                    <Table.Td ta="right"><MoneyText cents={m.expenseTotalCents} /></Table.Td>
+                    <Table.Td ta="right"><MoneyText cents={m.withdrawalsCents} /></Table.Td>
+                    <Table.Td ta="right"><MoneyText cents={m.surplusCents} colored /></Table.Td>
+                    <Table.Td ta="right">
+                      {m.status ? (
+                        <Text fz={13} c={m.status === 'closed' ? 'var(--hf-muted)' : 'var(--hf-accent)'}>{t(`common.${m.status}`)}</Text>
+                      ) : '-'}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+              <Table.Tfoot>
+                <Table.Tr fw={700}>
+                  <Table.Th>{t('year.yearTotal')}</Table.Th>
+                  <Table.Th ta="right"><MoneyText cents={data.yearIncomeTotalCents} fw={700} /></Table.Th>
+                  <Table.Th ta="right"><MoneyText cents={data.yearExpenseTotalCents} fw={700} /></Table.Th>
+                  <Table.Th ta="right"><MoneyText cents={data.yearWithdrawalsTotalCents} fw={700} /></Table.Th>
+                  <Table.Th ta="right"><MoneyText cents={data.yearSurplusCents} colored fw={700} /></Table.Th>
+                  <Table.Th />
+                </Table.Tr>
+              </Table.Tfoot>
+            </Table>
+          </Table.ScrollContainer>
+        </Paper>
 
-      <Table.ScrollContainer minWidth={500}>
-      <Table striped highlightOnHover mb="xl">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>{t('common.total')}</Table.Th>
-            <Table.Th ta="right">{t('year.income')}</Table.Th>
-            <Table.Th ta="right">{t('year.expenses')}</Table.Th>
-            <Table.Th ta="right">{t('year.withdrawals')}</Table.Th>
-            <Table.Th ta="right">{t('year.surplus')}</Table.Th>
-            <Table.Th ta="right">{t('common.status')}</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {data.months.map((m) => (
-            <Table.Tr key={m.month}>
-              <Table.Td>
-                {m.periodId ? (
-                  <Text component={Link} to={`/months/${y}/${m.month}`} c="blue">
-                    {months[m.month - 1]}
-                  </Text>
-                ) : (
-                  <Group gap="xs">
-                    <Text c="dimmed">{months[m.month - 1]}</Text>
-                    {!isLocked && (
-                      <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        loading={createPeriod.isPending}
-                        onClick={() => createPeriod.mutate({ year: y, month: m.month })}
-                      >
-                        + {t('year.createMonth')}
-                      </Button>
-                    )}
-                  </Group>
-                )}
-              </Table.Td>
-              <Table.Td ta="right"><MoneyText cents={m.incomeTotalCents} /></Table.Td>
-              <Table.Td ta="right"><MoneyText cents={m.expenseTotalCents} /></Table.Td>
-              <Table.Td ta="right"><MoneyText cents={m.withdrawalsCents} /></Table.Td>
-              <Table.Td ta="right"><MoneyText cents={m.surplusCents} colored /></Table.Td>
-              <Table.Td ta="right">
-                {m.status ? (
-                  <Badge size="sm" color={m.status === 'closed' ? 'green' : 'orange'}>
-                    {t(`common.${m.status}`)}
-                  </Badge>
-                ) : '-'}
-              </Table.Td>
-            </Table.Tr>
-          ))}
-          <Table.Tr fw={700}>
-            <Table.Td>{t('year.yearTotal')}</Table.Td>
-            <Table.Td ta="right"><MoneyText cents={data.yearIncomeTotalCents} /></Table.Td>
-            <Table.Td ta="right"><MoneyText cents={data.yearExpenseTotalCents} /></Table.Td>
-            <Table.Td ta="right"><MoneyText cents={data.yearWithdrawalsTotalCents} /></Table.Td>
-            <Table.Td ta="right"><MoneyText cents={data.yearSurplusCents} colored /></Table.Td>
-            <Table.Td />
-          </Table.Tr>
-        </Table.Tbody>
-      </Table>
-      </Table.ScrollContainer>
+        {savingsPotBalances.length > 0 && (
+          <Paper withBorder p="lg" component="section" aria-label={t('pots.title')} style={{ ...cardStyle, flex: '2 1 300px', minWidth: 0 }}>
+            <Group justify="space-between" align="baseline" mb="md">
+              <Title order={2} fz={16} fw={600}>{t('pots.title')}</Title>
+              <Text component={Link} to="/pots" fz={13} fw={500} c="var(--hf-accent)" style={{ textDecoration: 'none' }}>{t('yearDash.viewAll')}</Text>
+            </Group>
+            <Stack gap="md">
+              {savingsPotBalances.map((p) => {
+                const hasTarget = p.targetCents != null && p.targetCents > 0
+                const pct = hasTarget ? Math.min(100, Math.max(0, Math.round((p.balanceCents / p.targetCents!) * 100))) : null
+                return (
+                  <UnstyledButton key={p.potId} component={Link} to={`/pots/${p.potId}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, textDecoration: 'none', color: 'inherit' }}>
+                    <Group justify="space-between" wrap="nowrap" fz={14}>
+                      <Text fz={14} fw={500}>{p.name}</Text>
+                      <Text fz={14} c="var(--hf-text2)">
+                        {formatCents(p.balanceCents, locale)}
+                        {hasTarget && <Text span c="var(--hf-muted)"> / {formatCents(p.targetCents!, locale)}</Text>}
+                      </Text>
+                    </Group>
+                    {pct != null && <Progress value={pct} size={8} radius="xl" color="var(--hf-chart-income)" bg="var(--hf-elevated)" aria-label={`${p.name}: ${pct}%`} />}
+                  </UnstyledButton>
+                )
+              })}
+            </Stack>
+          </Paper>
+        )}
+      </Group>
 
       <ReauthConfirmModal
         opened={lockModalOpen}
@@ -351,6 +386,6 @@ export default function YearDashboard() {
         loading={unlockYear.isPending}
         onConfirm={handleUnlock}
       />
-    </>
+    </Stack>
   )
 }

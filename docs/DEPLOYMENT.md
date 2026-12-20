@@ -15,7 +15,7 @@
 | `OIDC_REDIRECT_URL` | — | OAuth callback URL |
 | `ALLOWED_EMAILS` | — | Comma-separated allowlist (empty = all) |
 | `INITIAL_ADMIN_EMAILS` | — | Comma-separated emails granted `role=admin` on first login (upsert only — doesn't override a role changed later in Settings > Users) |
-| `STATIC_DIR` | — | Path to frontend dist (empty = no SPA serving) |
+| `STATIC_DIR` | — | API only: path to frontend dist (empty = no SPA serving; unused in production, where the web image serves the SPA) |
 | `SESSION_SECURE` | `true` | `Secure` flag on the session cookie — `false` only for plain-HTTP local dev |
 | `SESSION_LIFETIME` | `168h` | Absolute cap on a session, as a Go duration. Must be positive |
 | `SESSION_IDLE_TIMEOUT` | `24h` | Expires a session this long after the last request. Must be positive and not exceed `SESSION_LIFETIME` |
@@ -27,27 +27,49 @@
 | `S3_USE_SSL` | `true` | Use HTTPS to reach the S3 endpoint |
 | `AUDIT_EXPORT_INTERVAL` | — | Go duration string (`"10s"`, `"1h"`, `"12h"`) for periodic audit-log export to S3 — the only feature that uses S3. Empty disables it; requires S3 to also be configured |
 
+## Web server (`home-finance-web` image)
+
+Production runs two containers. The web image serves the built SPA and reverse-proxies `/api/` and `/auth/` to the API; nothing else reaches the API. It has no secrets and no database access.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | HTTP listen port |
+| `STATIC_DIR` | `/app/dist` (set in the image) | Built frontend; required |
+| `BACKEND_URL` | — | Absolute http(s) URL of the API, e.g. `http://home-finance-api.<ns>.svc:80`; required, the process refuses to start if it is missing or invalid |
+
+`GET /healthz` is answered by the web server itself. In the Helm chart the Service named after the release selects the web pods (the Gateway/Ingress target is unchanged) and `<release>-api` selects the API pods.
+
+What the web server does, in short:
+
+- Requests are decided on the cleaned path: `/api/...` and `/auth/...` go to the API, everything else is a static file or, for client routes, `index.html`. Path traversal returns 400.
+- `index.html`, `sw.js` and the web manifest are served with `Cache-Control: no-cache`; hashed files under `/assets/` that exist are `public, max-age=31536000, immutable`.
+- Static responses carry the same security headers as the API (CSP, `X-Frame-Options: DENY`, HSTS, `nosniff`, `Referrer-Policy`). The only difference is `Permissions-Policy: geolocation=(self)`, so the theme's sunrise/sunset mode can ask for the device location. API responses pass through with the API's own headers.
+- If the API is unreachable the proxy answers `502` with the API's JSON error shape.
+- The binary links only the Go standard library (a test enforces this), so the web image's vulnerability scan covers the standard library and the distroless base, nothing more.
+
+### Network policies
+
+With `networkPolicy.cilium.enabled`, the chart renders one CiliumNetworkPolicy per workload:
+
+| Policy | Ingress | Egress |
+|---|---|---|
+| `<release>-web` | the Gateway (`gatewayIngress`) on 8080 | DNS, the API pods on 8080 |
+| `<release>-api` | the web pods on 8080, Prometheus | DNS, plus the database, the OIDC issuer and `extraEgress` when configured |
+| `<release>-migrate` | none | DNS, plus the database when configured |
+
 ## Releasing
 
-Push a `v*` tag → GitHub Actions builds a multi-arch image, pushes to `ghcr.io/wouterdamman/home-finance`, creates a GitHub release, and bumps the Helm chart version on `main`.
+Releases are cut by [Release Please](https://github.com/googleapis/release-please) from conventional commit messages: merging its release PR creates the tag, and GitHub Actions then builds both multi-arch images, pushes them to `ghcr.io/wouterdamman/home-finance` (API) and `ghcr.io/wouterdamman/home-finance-web` (web), and publishes the GitHub release. Both images always share one version. Weekly releases are minor versions; a security fix can ship on its own as a patch release from the `release/X.Y.x` branch. Do not tag by hand. The full flow is in the "Release process" section of `AGENTS.md`.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Version bumps and changelog entries are otherwise handled by [Release Please](https://github.com/googleapis/release-please) off conventional commit messages — merging its release PR is what actually cuts the tag. Weekly releases are minor versions; a security fix can ship on its own as a patch release from the `release/X.Y.x` branch (see the "Release process" section of `AGENTS.md`).
+**First release with the web image.** A new GHCR package starts out private. Before rolling out the first version that has `home-finance-web`, make that package public (or give the cluster pull credentials) and check an anonymous pull with `docker buildx imagetools inspect ghcr.io/wouterdamman/home-finance-web:<version>`. Otherwise the web pods cannot pull and the site is down.
 
 ## Kubernetes deploy
 
+Write a small values file (the README has a complete minimal example) and install:
+
 ```bash
 # Install / upgrade
-helm upgrade --install home-finance deploy/helm/home-finance \
-  --set oidc.issuerURL=https://auth.example.com/application/o/home-finance/ \
-  --set oidc.clientID=home-finance \
-  --set ingress.host=finance.example.com \
-  --set env.INITIAL_ADMIN_EMAILS=you@example.com \
-  --set oidc.existingSecret=home-finance-oidc
+helm upgrade --install home-finance deploy/helm/home-finance -f my-values.yaml
 
 # One-off Excel import
 kubectl run importer --rm -it --restart=Never \

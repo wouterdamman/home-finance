@@ -135,7 +135,17 @@
     "topDescriptionsTitleFiltered": "Top descriptions — filtered",
     "sankeyFlowTitle": "Money flow {{year}}",
     "incomeHubLabel": "Income",
-    "sankeyMobileMessage": "This diagram needs more width — view on a larger screen to see the money flow."
+    "sankeyMobileLead": "Income {{income}}, spent on:",
+    "sankeyMobileHint": "On a wider screen this shows as a flow diagram.",
+    "sankeyAria": "Money flow: income {{income}} goes to {{flows}}",
+    "sankeyTableFlow": "Flow",
+    "sankeyTableAmount": "Amount",
+    "sankeyShowTable": "Show as table",
+    "sankeyShowDiagram": "Show as diagram",
+    "sankeyWithdrawals": "From savings pots",
+    "sankeySurplus": "Left over",
+    "sankeyWholeYear": "Whole year",
+    "sankeyPeriod": "Period"
   },
   "month": {
     "income": "Income",
@@ -414,7 +424,36 @@
     "scopeYearsRead": "Year totals (read)",
     "savingsPot": "Savings pot",
     "savingsPotHelp": "Expenses booked in this category are also deposited into this pot. Only for itemized categories.",
-    "presetTarget": "Destination"
+    "presetTarget": "Destination",
+    "paletteDesc_vivid": "Brand colours that follow the theme",
+    "paletteDesc_pastel": "Softer shades of the same hues",
+    "paletteDesc_okabeIto": "Safe for colour-vision deficiency"
+  },
+  "theme": {
+    "title": "Theme",
+    "activeNow": "Active now: {{theme}} ({{period}})",
+    "activeNowFixed": "Active now: {{theme}}",
+    "period_day": "day",
+    "period_evening": "evening",
+    "modeLabel": "Theme mode",
+    "mode_fixed": "Fixed",
+    "mode_time": "By time",
+    "mode_sun": "Sunrise and sunset",
+    "fixedTheme": "Fixed theme",
+    "dayTheme": "Day theme",
+    "eveningTheme": "Evening theme",
+    "dayFrom": "Day from",
+    "nightFrom": "Evening from",
+    "sunToday": "Today: sunrise {{rise}}, sunset {{set}}",
+    "sunNone": "Today the sun does not rise or set here, so the times from the \"By time\" mode are used.",
+    "sunExplain": "Calculated on this device from your location, nothing is sent to the server. No location given? Then we use the centre of the Netherlands.",
+    "useLocation": "Use this device's location",
+    "locationDenied": "Location access was denied, so we keep using the centre of the Netherlands.",
+    "locationUnavailable": "Could not get a location, so we keep using the centre of the Netherlands.",
+    "name_dark": "Dark",
+    "name_grey": "Grey",
+    "name_light": "Light",
+    "name_pastel": "Pastel"
   },
   "export": {
     "description": "Download income, expenses and transactions for a whole year or selected months as an Excel file.",
@@ -494,5 +533,29 @@
     "notFoundBody": "This address doesn't exist. Check the link, or go back to the dashboard.",
     "backendUnavailableTitle": "Can't reach the server",
     "backendUnavailableBody": "You're still signed in, but the server isn't responding. Try again in a moment."
+  },
+  "shell": {
+    "mainMenu": "Main menu",
+    "years": "Years",
+    "profile": "Profile"
+  },
+  "yearDash": {
+    "closedCount": "{{closed}} of {{total}} months closed",
+    "goToMonth": "Go to {{month}}",
+    "totals": "Year totals",
+    "avgPerMonth": "avg. {{amount}} per month",
+    "pctOfIncome": "{{percent}}% of income",
+    "totalSaved": "Total saved",
+    "inPots": "in {{count}} pots",
+    "perMonth": "Per month",
+    "month": "Month",
+    "viewAll": "View all",
+    "saved": "Saved"
+  },
+  "monthNotice": {
+    "decemberClosed": "{{month}} is closed.",
+    "nextYearReady": "{{year}} and January {{year}} have been created.",
+    "goToJanuary": "Go to January {{year}}",
+    "totals": "Month totals"
   }
 }

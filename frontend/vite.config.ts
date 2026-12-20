@@ -23,7 +23,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         // /auth/login and /auth/callback are server-handled OIDC redirects, and
         // /api/docs + /api/openapi.yaml are server-rendered pages opened via
         // window.open (a full-page navigation, not a fetch/XHR) — none are SPA
@@ -58,6 +58,9 @@ export default defineConfig({
     // e2e/ is Playwright's; vitest must not try to run it.
     exclude: ['**/node_modules/**', 'dist/**', 'e2e/**'],
     environment: 'jsdom',
+    // Pin the timezone: the sun/time theme tests describe Dutch local time
+    // (fallback location Utrecht), and CI runners are UTC.
+    env: { TZ: 'Europe/Amsterdam' },
     setupFiles: ['./src/test-setup.ts'],
   },
 })

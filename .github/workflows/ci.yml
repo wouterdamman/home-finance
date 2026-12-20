@@ -68,7 +68,7 @@ jobs:
       # Pinned to a version rather than @latest so the gate itself cannot
       # change underneath a PR.
       - name: govulncheck
-        run: cd backend && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+        run: cd backend && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       - name: Unit tests
         run: cd backend && go test ./...
@@ -217,39 +217,62 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build image
-        run: docker build -f deploy/docker/Dockerfile -t home-finance:ci .
+      - name: Build images
+        run: |
+          docker build -f deploy/docker/backend.Dockerfile -t home-finance:ci .
+          docker build -f deploy/docker/frontend.Dockerfile -t home-finance-web:ci .
 
-      # The image building does not prove it runs. Start the real container
-      # (distroless, non-root, the same entrypoint prod uses) against a fresh
-      # database, let it migrate, and check it serves the app shell. Catches a
-      # dependency bump that compiles but crashes at boot, a broken embedded
-      # frontend, or a service worker that is no longer served.
-      - name: Smoke test container
+      # The image building does not prove it runs. Start both real containers
+      # (distroless, non-root, the same entrypoints prod uses) on a user-defined
+      # network, like the two pods: the api against a fresh database, the web
+      # server in front of it, and check everything through the web container.
+      # Catches a dependency bump that compiles but crashes at boot, a broken
+      # frontend bundle, a service worker that is no longer served, or a proxy
+      # that no longer reaches the backend.
+      - name: Smoke test containers
         run: |
           set -euo pipefail
-          docker run -d --name hf-smoke --network host \
-            -e DATABASE_URL='postgres://homefinance:homefinance@localhost:5432/homefinance_smoke?sslmode=disable' \
+          docker network create hf-smoke
+          # The Postgres service container publishes on the runner's localhost;
+          # the api container reaches it through the host gateway.
+          docker run -d --name hf-smoke-api --network hf-smoke \
+            --add-host host.docker.internal:host-gateway \
+            -e DATABASE_URL='postgres://homefinance:homefinance@host.docker.internal:5432/homefinance_smoke?sslmode=disable' \
             -e ENV=development -e DEV_FAKE_AUTH=true -e AUTO_MIGRATE=true -e SESSION_SECURE=false \
             -e PORT=8080 home-finance:ci
+          docker run -d --name hf-smoke --network hf-smoke -p 8080:8080 \
+            -e BACKEND_URL=http://hf-smoke-api:8080 home-finance-web:ci
+          # Wait until the api is ready *through* the proxy: /api/ is proxied,
+          # /readyz is not, so poll an API route that needs the database.
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:8080/readyz >/dev/null 2>&1; then ready=1; break; fi
+            if curl -fsS http://localhost:8080/api/me >/dev/null 2>&1; then ready=1; break; fi
             sleep 1
           done
           if [ "${ready:-0}" != 1 ]; then
-            echo "Container never became ready:" >&2
-            docker logs hf-smoke >&2
+            echo "Containers never became ready:" >&2
+            docker logs hf-smoke-api >&2 || true
+            docker logs hf-smoke >&2 || true
             exit 1
           fi
           curl -fsS http://localhost:8080/healthz >/dev/null
           curl -fsS http://localhost:8080/ | grep -q '<div id="root"'
           curl -fsS -o /dev/null http://localhost:8080/sw.js
           curl -fsS -o /dev/null http://localhost:8080/manifest.webmanifest
+          # Proxied: the backend's own JSON (dev fake auth answers 200 on
+          # /api/me; an unknown API path is the backend's JSON 404, never HTML).
+          curl -fsS http://localhost:8080/api/me | grep -q '^{'
+          code=$(curl -s -o /tmp/nf.json -w '%{http_code}' http://localhost:8080/api/does-not-exist)
+          [ "$code" = 404 ] && grep -q '"not_found"' /tmp/nf.json
+          # Not proxied: the backend's /readyz must not leak through; the web
+          # server answers with the SPA shell for it.
+          curl -fsS http://localhost:8080/readyz | grep -q '<div id="root"'
           echo "Container smoke test passed."
 
       - name: Container logs
         if: failure()
-        run: docker logs hf-smoke || true
+        run: |
+          docker logs hf-smoke-api || true
+          docker logs hf-smoke || true
 
       # The release build is multi-arch and only runs after a merge, so a
       # Dockerfile change that breaks (or slows) the arm64 image would otherwise
@@ -261,8 +284,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build multi-arch image (no push)
-        run: docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile .
+      - name: Build multi-arch images (no push)
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/backend.Dockerfile .
+          docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/frontend.Dockerfile .
 
       # Report-only pass: surfaces HIGH findings in the log without blocking.
       - name: Scan image for vulnerabilities (report)
@@ -273,14 +298,31 @@ jobs:
           exit-code: '0'
           format: table
 
+      - name: Scan web image for vulnerabilities (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: home-finance-web:ci
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+          format: table
+
       # Blocking pass. The base is distroless-static and the binaries are
       # statically linked Go, so a fixable CRITICAL here is real and should stop
       # the merge. release.yml runs the same gate against the multi-arch image
       # that actually gets pushed.
-      - name: Fail on fixable CRITICAL CVEs
+      - name: Fail on fixable CRITICAL CVEs (api)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: home-finance:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+
+      - name: Fail on fixable CRITICAL CVEs (web)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: home-finance-web:ci
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: '1'

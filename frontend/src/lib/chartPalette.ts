@@ -12,17 +12,19 @@ export interface ChartPalette {
   categorical: [string, string, string, string, string, string, string, string]
 }
 
-// "vivid" is the original palette this app shipped with — kept as the
-// default so nobody's view changes unless they opt in.
+// "vivid" is the brand palette: income/surplus/expenses follow the active
+// theme through the --hf-chart-* CSS variables (styles/themes.css), so they
+// stay readable on dark, grey, light and pastel backgrounds. Its categorical
+// slots are the original Mantine shades. It is the default.
 // "pastel" softens the same hue families (lighter shade) for a calmer look.
 // "okabeIto" is the Okabe-Ito colorblind-safe palette (Okabe & Ito, 2008),
 // picked for users who want a palette validated for color-vision deficiency
 // rather than just aesthetics.
 export const CHART_PALETTES: Record<PaletteId, ChartPalette> = {
   vivid: {
-    income: 'teal.6',
-    expenses: 'red.6',
-    surplus: 'blue.6',
+    income: 'var(--hf-chart-income)',
+    expenses: 'var(--hf-chart-expenses)',
+    surplus: 'var(--hf-chart-surplus)',
     categorical: ['teal.6', 'blue.6', 'grape.6', 'orange.6', 'violet.6', 'cyan.6', 'pink.6', 'lime.6'],
   },
   pastel: {
@@ -69,8 +71,9 @@ export function savePaletteId(id: PaletteId) {
   localStorage.setItem(STORAGE_KEY, id)
 }
 
-// Palette entries are either a Mantine token ('teal.6') or a raw hex value
-// (the Okabe-Ito set) — CSS needs the token resolved to its variable.
+// Palette entries are a Mantine token ('teal.6'), a raw hex value (the
+// Okabe-Ito set) or a CSS variable reference (the vivid income/surplus/expenses
+// colours) — CSS needs the Mantine token resolved to its variable.
 export function paletteColorValue(color: string): string {
   return color.includes('.') ? `var(--mantine-color-${color.replace('.', '-')})` : color
 }

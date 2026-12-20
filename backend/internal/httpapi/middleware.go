@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+
+	"github.com/wouterdamman/home-finance/internal/httpsec"
 )
 
 // maxJSONBody caps a JSON request body. json.Decoder buffers a whole top-level
@@ -27,45 +29,12 @@ func bodyLimit(next http.Handler) http.Handler {
 	})
 }
 
-// contentSecurityPolicy for the SPA and API. The frontend bundle is entirely
-// self-contained — no CDN, no external font, image or API host (verified across
-// index.html and the whole src tree) — so 'self' needs no exceptions. Mantine
-// injects runtime <style> elements, hence 'unsafe-inline' for styles only;
-// scripts need no such relaxation because the Vite production build evaluates
-// no inline or dynamic code.
-const contentSecurityPolicy = "default-src 'self'; " +
-	"script-src 'self'; " +
-	"style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob:; " +
-	"font-src 'self' data:; " +
-	"connect-src 'self'; " +
-	"object-src 'none'; " +
-	"base-uri 'none'; " +
-	"form-action 'self'; " +
-	"frame-ancestors 'none'"
+// SecurityHeaders is the shared header middleware; it lives in httpsec so
+// cmd/web can use it without linking the API's dependencies.
+var SecurityHeaders = httpsec.SecurityHeaders
 
-// securityHeaders sets the response headers the app previously shipped without
-// entirely. frame-ancestors/X-Frame-Options is the load-bearing one: most
-// mutations are not step-up-reauth gated, so without it a logged-in user can be
-// clickjacked into a one-click destructive action through a framing page — and
-// the X-Requested-With CSRF control does not help there, because the click
-// happens inside the real origin.
-//
-// /api/docs sets its own policy (it renders a third-party API-reference bundle)
-// and is skipped here.
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/docs" {
-			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
-		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
-		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-		next.ServeHTTP(w, r)
-	})
-}
+// APIPermissionsPolicy is what the API (and the SPA when served by it) sends.
+const APIPermissionsPolicy = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
 
 // apiNotFound returns a JSON 404 for unmatched /api paths. chi propagates the
 // root router's NotFound handler into already-registered sub-routers, so

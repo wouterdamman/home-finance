@@ -1,3 +1,6 @@
+# The Service the Gateway/Ingress targets keeps the release name and now
+# selects the web pods, so the external HTTPRoute does not change. The API has
+# its own ClusterIP Service, reached only by the web pods.
 apiVersion: v1
 kind: Service
 metadata:
@@ -5,7 +8,20 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   selector:
-    app: {{ .Release.Name }}
+    app: {{ .Release.Name }}-web
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ .Release.Name }}-api
   ports:
     - port: 80
       targetPort: 8080

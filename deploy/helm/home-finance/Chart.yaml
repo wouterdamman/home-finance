@@ -24,3 +24,5 @@ annotations:
   artifacthub.io/images: |
     - name: home-finance
       image: ghcr.io/wouterdamman/home-finance:2.2.0 # x-release-please-version
+    - name: home-finance-web
+      image: ghcr.io/wouterdamman/home-finance-web:2.2.0 # x-release-please-version
