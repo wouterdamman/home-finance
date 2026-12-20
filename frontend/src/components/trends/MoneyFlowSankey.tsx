@@ -20,7 +20,7 @@ const HUB_LABEL_SPACE = 30
 const LABEL_FONT = 12.5
 // Rough average glyph width of Inter at LABEL_FONT, used to cut labels so
 // they stay inside their margin instead of running off the card.
-const CHAR_PX = 6.6
+const CHAR_PX = 7.3
 const EXPENSE_OPACITY = [1, 0.85, 0.7, 0.58, 0.46, 0.36]
 
 interface Hover { key: string; x: number; y: number }
@@ -144,7 +144,7 @@ export default function MoneyFlowSankey({ sources, destinations, hubLabel, local
   const hovered = hover ? layout.links.find((l) => l.key === hover.key) ?? null : null
   const hoveredNode = hover ? byKey.get(hover.key) ?? null : null
 
-  const maxChars = (amountText: string) => Math.floor((sideMargin - 16) / CHAR_PX) - amountText.length
+  const maxChars = (amountText: string) => Math.floor((sideMargin - 14) / CHAR_PX) - amountText.length
 
   const renderLabel = (n: SankeyNode) => {
     const amount = fmt(n.cents)

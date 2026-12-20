@@ -53,7 +53,7 @@ function SankeyFlowWidget({ year }: Props) {
         kind: 'expense',
         cents: catData.entries.filter(inPeriod).reduce((sum, e) => sum + (e.values[String(c.id)] ?? 0), 0),
       }))
-    const categoriesSum = categories.reduce((sum, c) => sum + c.cents, 0)
+    const categoriesSum = categories.reduce((sum, c) => sum + Math.max(0, c.cents), 0)
     const expenseTotal = monthlyTotals.filter(inPeriod).reduce((sum, e) => sum + e.expenseTotalCents, 0)
     const uncategorized = Math.max(0, expenseTotal - categoriesSum)
 
@@ -64,7 +64,7 @@ function SankeyFlowWidget({ year }: Props) {
       cents: potData.entries.filter(inPeriod).reduce((sum, e) => sum + (e.inflow[String(p.id)] ?? 0), 0),
     }))
 
-    const incomeTotal = sources.reduce((sum, s) => sum + s.cents, 0)
+    const incomeTotal = sources.reduce((sum, s) => sum + Math.max(0, s.cents), 0)
     const pot = pots.filter((p) => p.cents > 0).sort((a, b) => b.cents - a.cents)
     const potsSum = pot.reduce((sum, p) => sum + p.cents, 0)
     const spent = categoriesSum + uncategorized + potsSum
