@@ -138,8 +138,11 @@ export function layoutSankey(
     return { nodes: [], links: [], totalCents: 0, incomeCents, outflowCents }
   }
 
-  const gaps = Math.max(sources.length, destinations.length, 1) - 1
-  const k = Math.max(0, height - gaps * gap) / totalCents
+  const maxCount = Math.max(sources.length, destinations.length, 1)
+  const gaps = maxCount - 1
+  // Reserve minNodeHeight per node: a tiny entry is drawn at least that tall,
+  // and without the reserve those inflated nodes push a column past the box.
+  const k = Math.max(0, height - gaps * gap - maxCount * minNodeHeight) / totalCents
   const innerLeft = leftMargin
   const innerRight = width - rightMargin - nodeWidth
   const hubX = (innerLeft + nodeWidth + innerRight) / 2 - nodeWidth / 2
@@ -151,8 +154,10 @@ export function layoutSankey(
   const links: SankeyLink[] = []
 
   const place = (items: FoldedFlow[], side: 'left' | 'right', x: number) => {
-    const total = items.reduce((s, e) => s + e.cents, 0)
-    const colH = total * k + (items.length - 1) * gap
+    // Column height from the drawn heights: tiny entries are inflated to
+    // minNodeHeight, and centring on the unclamped total would push the last
+    // node past the bottom edge.
+    const colH = items.reduce((s, e) => s + Math.max(e.cents * k, minNodeHeight), 0) + (items.length - 1) * gap
     let y = (height - colH) / 2
     const placed = items.map((e) => {
       const h = Math.max(e.cents * k, minNodeHeight)

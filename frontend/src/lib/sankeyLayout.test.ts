@@ -118,4 +118,14 @@ describe('layoutSankey', () => {
     const tiny = layoutSankey(src, dst, 'Income', opts).nodes.find((n) => n.label === 'tiny')!
     expect(tiny.h).toBeGreaterThanOrEqual(2)
   })
+
+  it('keeps every node inside the box when several tiny nodes are inflated', () => {
+    const src = foldFlows([flow('in', 1_000_000, 'income')], 'Other', 'income')
+    const dst = foldFlows([flow('big', 999_993), ...Array.from({ length: 7 }, (_, i) => flow(`t${i}`, 1))], 'Other', 'expense')
+    const out = layoutSankey(src, dst, 'Income', { ...opts, minNodeHeight: 6 })
+    for (const n of out.nodes) {
+      expect(n.y).toBeGreaterThanOrEqual(0)
+      expect(n.y + n.h).toBeLessThanOrEqual(opts.height + 1e-9)
+    }
+  })
 })
