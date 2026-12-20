@@ -43,37 +43,35 @@ const realClock = () => new Date()
 // `now` is injectable so tests can drive the clock.
 export function AppThemeProvider({ children, now = realClock }: { children: ReactNode; now?: () => Date }) {
   const [settings, setSettings] = useState<ThemeSettings>(loadSettings)
-  const [active, setActive] = useState<ActiveTheme>(() => resolveActiveTheme(settings, now()))
+  // The tick only exists to re-run the memo as time passes.
+  const [tick, setTick] = useState(0)
+  const active = useMemo(() => resolveActiveTheme(settings, now()), [settings, now, tick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = useCallback((patch: Partial<ThemeSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch, coords: roundCoords('coords' in patch ? (patch.coords ?? null) : prev.coords) }
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        // storage unavailable: keep in memory only
-      }
-      return next
-    })
+    setSettings((prev) => ({ ...prev, ...patch, coords: roundCoords('coords' in patch ? (patch.coords ?? null) : prev.coords) }))
   }, [])
 
-  // Re-evaluate when settings change, every minute, and when the tab returns.
   useEffect(() => {
-    const evaluate = () => {
-      const next = resolveActiveTheme(settings, now())
-      setActive((cur) => (cur.theme === next.theme && cur.period === next.period ? cur : next))
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(settings))
+    } catch {
+      // storage unavailable: keep in memory only
     }
-    evaluate()
-    const id = window.setInterval(evaluate, RE_EVALUATE_MS)
+  }, [settings])
+
+  // Re-evaluate every minute and when the tab becomes visible again.
+  useEffect(() => {
+    const bump = () => setTick((n) => n + 1)
+    const id = window.setInterval(bump, RE_EVALUATE_MS)
     const onVisible = () => {
-      if (document.visibilityState === 'visible') evaluate()
+      if (document.visibilityState === 'visible') bump()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(id)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [settings, now])
+  }, [])
 
   useLayoutEffect(() => {
     document.documentElement.dataset.hfTheme = active.theme
