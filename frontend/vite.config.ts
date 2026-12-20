@@ -23,7 +23,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         // /auth/login and /auth/callback are server-handled OIDC redirects, and
         // /api/docs + /api/openapi.yaml are server-rendered pages opened via
         // window.open (a full-page navigation, not a fetch/XHR) — none are SPA
