@@ -135,7 +135,16 @@
     "topDescriptionsTitleFiltered": "Top beschrijvingen — gefilterd",
     "sankeyFlowTitle": "Geldstroom {{year}}",
     "incomeHubLabel": "Inkomen",
-    "sankeyMobileMessage": "Dit diagram heeft meer breedte nodig — bekijk op een groter scherm om de geldstroom te zien."
+    "sankeyMobileLead": "Inkomen {{income}}, verdeeld over:",
+    "sankeyMobileHint": "Op een groter scherm zie je dit als stroomdiagram.",
+    "sankeyAria": "Geldstroom: inkomen {{income}} gaat naar {{flows}}",
+    "sankeyTableFlow": "Stroom",
+    "sankeyTableAmount": "Bedrag",
+    "sankeyShowTable": "Toon als tabel",
+    "sankeyShowDiagram": "Toon als diagram",
+    "sankeySurplus": "Over",
+    "sankeyWholeYear": "Heel jaar",
+    "sankeyPeriod": "Periode"
   },
   "month": {
     "income": "Inkomsten",
