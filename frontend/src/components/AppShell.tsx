@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
 import { Outlet, NavLink as RouterNavLink, useLocation } from 'react-router-dom'
-import { AppShell as MantineAppShell, NavLink, Group, Text, ActionIcon, Tooltip, Stack, Avatar } from '@mantine/core'
-import { IconWallet, IconLogout, IconPigMoney, IconSettings, IconCalendar, IconChevronLeft, IconChevronRight, IconPin, IconPinFilled, IconChartLine, IconUsers } from '@tabler/icons-react'
+import { AppShell as MantineAppShell, Group, Text, ActionIcon, Stack, Avatar, UnstyledButton } from '@mantine/core'
+import { IconWallet, IconLogout, IconPigMoney, IconLayoutDashboard, IconChartLine, IconUsers } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMe } from '../api/hooks/useMe'
 import { useYears } from '../api/hooks/usePeriods'
+import { useCurrentYear } from '../api/hooks/useCurrentYear'
 import BottomTabBar from './BottomTabBar'
 
+// Legacy key from the collapsible sidebar; still purged on logout.
 const NAV_PINNED_KEY = 'nav-pinned'
 
 // Every localStorage key this app writes. Kept here (rather than imported
@@ -15,51 +16,12 @@ const NAV_PINNED_KEY = 'nav-pinned'
 // dashboard and chart-palette modules into the shell's bundle.
 const APP_STORAGE_KEYS = [NAV_PINNED_KEY, 'trends-dashboard-v1', 'trends-year-filter', 'chart-palette']
 
-function safeGetItem(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function safeSetItem(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Safari private mode / quota exceeded — a lost UI preference must never
-    // throw out of a click handler.
-  }
-}
-
 export default function AppShell() {
   const { t } = useTranslation()
   const { data: user } = useMe()
   const { data: years } = useYears()
-  const location = useLocation()
   const queryClient = useQueryClient()
-  // Sidebar is collapsed (icon rail) by default — it's secondary navigation,
-  // most screen width should go to content. "Peek" is a transient expand
-  // (click the chevron) that auto-collapses again on the next navigation;
-  // "pinned" persists across navigation and reloads via localStorage.
-  const [pinned, setPinned] = useState(() => safeGetItem(NAV_PINNED_KEY) === 'true')
-  const [peek, setPeek] = useState(false)
-  const expanded = pinned || peek
-
-  useEffect(() => {
-    setPeek(false)
-  }, [location.pathname])
-
-  const pin = () => {
-    setPinned(true)
-    safeSetItem(NAV_PINNED_KEY, 'true')
-  }
-  const unpin = () => {
-    setPinned(false)
-    setPeek(false)
-    safeSetItem(NAV_PINNED_KEY, 'false')
-  }
-
+  const currentYear = useCurrentYear()
   // A client-side navigate() would leave the whole TanStack cache (every
   // period, transaction and the ['me'] record) in memory, so pressing Back
   // repaints the previous user's finances on a shared machine. Purge every
@@ -87,94 +49,113 @@ export default function AppShell() {
     fetch('/auth/logout', { method: 'POST' }).then(purgeAndLeave, purgeAndLeave)
   }
 
-  const navLink = (key: string, label: string, icon: React.ReactNode, to: string) => (
-    expanded
-      ? <NavLink key={key} label={label} leftSection={icon} component={RouterNavLink} to={to} />
-      : (
-        <Tooltip key={key} label={label} position="right" withArrow>
-          <NavLink leftSection={icon} component={RouterNavLink} to={to} aria-label={label} />
-        </Tooltip>
-      )
-  )
+  const itemStyle = (isActive: boolean, dense = false): React.CSSProperties => ({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: dense ? 36 : 40,
+    padding: '0 12px',
+    borderRadius: 10,
+    textDecoration: 'none',
+    fontSize: 14,
+    fontWeight: isActive ? 600 : 500,
+    color: isActive ? 'var(--hf-accent)' : 'var(--hf-text2)',
+    background: isActive ? (dense ? 'var(--hf-elevated)' : 'var(--hf-soft)') : 'transparent',
+  })
+
+  const mainLinks = [
+    { key: 'home', label: t('nav.home'), icon: IconLayoutDashboard, to: `/years/${currentYear}`, match: (p: string) => p.startsWith('/years/') || p.startsWith('/months/') },
+    { key: 'pots', label: t('nav.pots'), icon: IconPigMoney, to: '/pots', match: (p: string) => p.startsWith('/pots') },
+    { key: 'kids', label: t('nav.kids'), icon: IconUsers, to: '/kids', match: (p: string) => p.startsWith('/kids') },
+    { key: 'trends', label: t('nav.trends'), icon: IconChartLine, to: '/trends', match: (p: string) => p.startsWith('/trends') },
+  ]
+  const { pathname } = useLocation()
+
+  const displayName = user?.displayName || user?.email || ''
 
   return (
     <MantineAppShell
-      header={{ height: 56 }}
-      navbar={{ width: expanded ? 220 : 64, breakpoint: 'sm', collapsed: { mobile: true } }}
-      footer={{ height: { base: 60, sm: 0 } }}
-      padding="md"
+      header={{ height: { base: 52, sm: 0 } }}
+      navbar={{ width: 248, breakpoint: 'sm', collapsed: { mobile: true } }}
+      footer={{ height: { base: 68, sm: 0 } }}
+      padding={{ base: 'md', sm: 'xl' }}
+      styles={{
+        main: {
+          backgroundColor: 'var(--hf-bg)',
+          backgroundImage: 'linear-gradient(var(--hf-grid) 1px, transparent 1px), linear-gradient(90deg, var(--hf-grid) 1px, transparent 1px)',
+          backgroundSize: '32px 32px',
+        },
+      }}
     >
-      <MantineAppShell.Header>
+      <MantineAppShell.Header hiddenFrom="sm" style={{ background: 'var(--hf-surface)', borderColor: 'var(--hf-border)' }}>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap">
-            <IconWallet size={22} />
-            <Text fw={700} size="lg" visibleFrom="xs">Home Finance</Text>
+            <IconWallet size={22} color="var(--hf-accent)" />
+            <Text fw={700} size="lg">Home Finance</Text>
           </Group>
           {user && (
-            <Group gap={6} wrap="nowrap">
-              <Avatar src={user.avatarUrl ?? undefined} size={24} radius="xl">{user.displayName ? user.displayName[0].toUpperCase() : '?'}</Avatar>
-              <Text size="xs" c="dimmed" visibleFrom="sm">{user.displayName || user.email}</Text>
-              {/* Desktop logout lives in the sidebar (below); mobile has no
-                  sidebar, so it stays here for those viewports. */}
-              <ActionIcon hiddenFrom="sm" variant="subtle" aria-label={t('auth.signOut')} title={t('auth.signOut')} onClick={handleLogout}>
+            <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t('auth.signOut')} title={t('auth.signOut')} onClick={handleLogout}>
+              <IconLogout size={18} />
+            </ActionIcon>
+          )}
+        </Group>
+      </MantineAppShell.Header>
+      <MantineAppShell.Navbar p="md" style={{ background: 'var(--hf-surface)', borderColor: 'var(--hf-border)' }}>
+        <Stack gap="lg" h="100%">
+          <Group gap={10} px={8} wrap="nowrap">
+            <IconWallet size={28} stroke={1.7} color="var(--hf-accent)" />
+            <Text fw={700} fz={17} style={{ letterSpacing: '-0.01em' }}>Home Finance</Text>
+          </Group>
+          <Stack gap={2} component="nav" aria-label={t('shell.mainMenu')}>
+            {mainLinks.map(({ key, label, icon: Icon, to, match }) => (
+              <RouterNavLink
+                key={key}
+                to={to}
+                style={() => itemStyle(match(pathname))}
+                aria-current={match(pathname) ? 'page' : undefined}
+              >
+                <Icon size={18} stroke={1.8} />
+                {label}
+              </RouterNavLink>
+            ))}
+          </Stack>
+          {(years ?? []).length > 0 && (
+            <Stack gap={2} component="nav" aria-label={t('shell.years')} style={{ overflowY: 'auto', minHeight: 0 }}>
+              <Text fz={11} fw={600} tt="uppercase" c="var(--hf-muted)" px={12} pb={6} style={{ letterSpacing: '0.08em' }}>{t('shell.years')}</Text>
+              {(years ?? []).map((y) => (
+                <RouterNavLink key={y} to={`/years/${y}`} style={({ isActive }) => itemStyle(isActive, true)}>
+                  {y}
+                </RouterNavLink>
+              ))}
+            </Stack>
+          )}
+          {user && (
+            <Group
+              mt="auto"
+              gap={4}
+              wrap="nowrap"
+              style={{ border: '1px solid var(--hf-border)', borderRadius: 12, padding: '8px 6px 8px 10px' }}
+            >
+              <UnstyledButton component={RouterNavLink} to="/settings" aria-label={t('shell.profile')} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
+                <Group gap={12} wrap="nowrap">
+                  <Avatar src={user.avatarUrl ?? undefined} size={32} radius="xl" color="emerald">{displayName ? displayName[0].toUpperCase() : '?'}</Avatar>
+                  <Stack gap={0} style={{ minWidth: 0 }}>
+                    <Text fz={13} fw={600} truncate c="var(--hf-text)">{displayName}</Text>
+                    <Text fz={12} c="var(--hf-muted)">{t('shell.profile')}</Text>
+                  </Stack>
+                </Group>
+              </UnstyledButton>
+              <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t('auth.signOut')} title={t('auth.signOut')} onClick={handleLogout}>
                 <IconLogout size={18} />
               </ActionIcon>
             </Group>
           )}
-        </Group>
-      </MantineAppShell.Header>
-      <MantineAppShell.Navbar p="xs">
-        <Group justify={expanded ? 'flex-end' : 'center'} visibleFrom="sm">
-          {!expanded && (
-            <Tooltip label={t('nav.expand')} position="right" withArrow>
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setPeek(true)} aria-label={t('nav.expand')}>
-                <IconChevronRight size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-          {expanded && !pinned && (
-            <Tooltip label={t('nav.pin')} position="right" withArrow>
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={pin} aria-label={t('nav.pin')}>
-                <IconPin size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-          {expanded && !pinned && (
-            <Tooltip label={t('nav.collapse')} position="right" withArrow>
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={() => setPeek(false)} aria-label={t('nav.collapse')}>
-                <IconChevronLeft size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-          {pinned && (
-            <Tooltip label={t('nav.unpin')} position="right" withArrow>
-              <ActionIcon variant="subtle" color="teal" size="sm" onClick={unpin} aria-label={t('nav.unpin')}>
-                <IconPinFilled size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
-        </Group>
-        <Stack gap={2} h="100%">
-          {(years ?? []).map((y) => navLink(String(y), String(y), <IconCalendar size={16} />, `/years/${y}`))}
-          {navLink('pots', t('nav.pots'), <IconPigMoney size={16} />, '/pots')}
-          {navLink('kids', t('nav.kids'), <IconUsers size={16} />, '/kids')}
-          {navLink('trends', t('nav.trends'), <IconChartLine size={16} />, '/trends')}
-          {navLink('settings', t('settings.title'), <IconSettings size={16} />, '/settings')}
-          <Stack gap={2} mt="auto">
-            {expanded ? (
-              <NavLink label={t('auth.signOut')} leftSection={<IconLogout size={16} />} onClick={handleLogout} />
-            ) : (
-              <Tooltip label={t('auth.signOut')} position="right" withArrow>
-                <NavLink leftSection={<IconLogout size={16} />} onClick={handleLogout} aria-label={t('auth.signOut')} />
-              </Tooltip>
-            )}
-          </Stack>
         </Stack>
       </MantineAppShell.Navbar>
       <MantineAppShell.Main>
         <Outlet />
       </MantineAppShell.Main>
-      <MantineAppShell.Footer hiddenFrom="sm">
+      <MantineAppShell.Footer hiddenFrom="sm" style={{ background: 'var(--hf-surface)', borderColor: 'var(--hf-border)' }}>
         <BottomTabBar />
       </MantineAppShell.Footer>
     </MantineAppShell>

@@ -523,5 +523,10 @@
     "notFoundBody": "This address doesn't exist. Check the link, or go back to the dashboard.",
     "backendUnavailableTitle": "Can't reach the server",
     "backendUnavailableBody": "You're still signed in, but the server isn't responding. Try again in a moment."
+  },
+  "shell": {
+    "mainMenu": "Main menu",
+    "years": "Years",
+    "profile": "Profile"
   }
 }

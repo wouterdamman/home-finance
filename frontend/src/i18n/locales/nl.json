@@ -523,5 +523,10 @@
     "notFoundBody": "Dit adres bestaat niet. Controleer de link of ga terug naar het dashboard.",
     "backendUnavailableTitle": "Server niet bereikbaar",
     "backendUnavailableBody": "Je bent nog ingelogd, maar de server reageert niet. Probeer het zo opnieuw."
+  },
+  "shell": {
+    "mainMenu": "Hoofdmenu",
+    "years": "Jaren",
+    "profile": "Profiel"
   }
 }
