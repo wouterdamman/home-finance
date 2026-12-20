@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Text, Center } from '@mantine/core'
 import { DonutChart } from '@mantine/charts'
+import { DonutTooltip } from './DonutTooltip'
 import { useTranslation } from 'react-i18next'
 import type { TrendsFilter } from '../../lib/trendsFilter'
 import type { TrendsIncomeSources } from '../../api/types'
@@ -65,6 +66,12 @@ function IncomeMixWidget({ filter, incomeData }: Props) {
         <DonutChart
           data={chartData}
           withTooltip
+          tooltipDataSource="segment"
+          tooltipProps={{
+            content: ({ active, payload }) => (
+              <DonutTooltip active={active} payload={payload as never} format={(v) => formatCents(Math.round(v * 100), locale)} />
+            ),
+          }}
           valueFormatter={(v) => formatCents(Math.round(v * 100), locale)}
           chartLabel={formatCentsCompact(grandTotal, locale)}
           size={150}
