@@ -4,6 +4,11 @@
  * Source: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
  * (web/InterVariable.woff2, Inter 4.1), subset with pyftsubset keeping all
  * layout features. Licence: SIL OFL 1.1, see ../assets/fonts/Inter-LICENSE.txt.
+ * sha256 of the vendored file:
+ *   87a169eb64703d2fdc568a86c61110aaf7dd2f77ed3eb138d5ae4510db64f37c
+ * The exact pyftsubset invocation was not recorded and the file has not been
+ * re-derived from the upstream zip; when replacing it, record the command and
+ * the sha256 of both the upstream zip and the output here.
  */
 @font-face {
   font-family: 'Inter';
