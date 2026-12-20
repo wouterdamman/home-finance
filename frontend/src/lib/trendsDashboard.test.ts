@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { loadDashboard, saveDashboard, parseWidgets, type Widget } from './trendsDashboard'
+import { loadDashboard, saveDashboard, parseWidgets, shouldGenerateDefaultBoard, type Widget } from './trendsDashboard'
 
 const STORAGE_KEY = 'trends-dashboard-v1'
 
@@ -431,5 +431,25 @@ describe('parseWidgets', () => {
     ])
     expect(out).toHaveLength(1)
     expect(out![0]).toMatchObject({ id: 'b', visible: false, width: 2 })
+  })
+})
+
+describe('shouldGenerateDefaultBoard', () => {
+  const board = [{ id: 'a', visible: true, width: 1, height: 1, config: { type: 'kpi', metric: 'income' } }]
+
+  it('never replaces a board this browser already has', () => {
+    expect(shouldGenerateDefaultBoard(board as never, { pending: false, widgets: null })).toBe(false)
+  })
+  it('waits for the server answer', () => {
+    expect(shouldGenerateDefaultBoard(null, { pending: true, widgets: undefined })).toBe(false)
+  })
+  it('does not generate defaults when the server has a board (empty cache after logout)', () => {
+    expect(shouldGenerateDefaultBoard(null, { pending: false, widgets: board })).toBe(false)
+  })
+  it('generates defaults only when neither side has a board', () => {
+    expect(shouldGenerateDefaultBoard(null, { pending: false, widgets: null })).toBe(true)
+  })
+  it('falls back to defaults when the server copy cannot be loaded', () => {
+    expect(shouldGenerateDefaultBoard(null, null)).toBe(true)
   })
 })
