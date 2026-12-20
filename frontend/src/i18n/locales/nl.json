@@ -528,5 +528,18 @@
     "mainMenu": "Hoofdmenu",
     "years": "Jaren",
     "profile": "Profiel"
+  },
+  "yearDash": {
+    "closedCount": "{{closed}} van {{total}} maanden afgesloten",
+    "goToMonth": "Naar {{month}}",
+    "totals": "Jaartotalen",
+    "avgPerMonth": "gem. {{amount}} per maand",
+    "pctOfIncome": "{{percent}}% van de inkomsten",
+    "totalSaved": "Totaal gespaard",
+    "inPots": "in {{count}} spaarpotjes",
+    "perMonth": "Per maand",
+    "month": "Maand",
+    "viewAll": "Alles bekijken",
+    "saved": "Gespaard"
   }
 }

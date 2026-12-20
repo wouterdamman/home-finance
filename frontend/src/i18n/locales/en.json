@@ -528,5 +528,18 @@
     "mainMenu": "Main menu",
     "years": "Years",
     "profile": "Profile"
+  },
+  "yearDash": {
+    "closedCount": "{{closed}} of {{total}} months closed",
+    "goToMonth": "Go to {{month}}",
+    "totals": "Year totals",
+    "avgPerMonth": "avg. {{amount}} per month",
+    "pctOfIncome": "{{percent}}% of income",
+    "totalSaved": "Total saved",
+    "inPots": "in {{count}} pots",
+    "perMonth": "Per month",
+    "month": "Month",
+    "viewAll": "View all",
+    "saved": "Saved"
   }
 }
