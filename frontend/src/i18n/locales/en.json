@@ -135,7 +135,16 @@
     "topDescriptionsTitleFiltered": "Top descriptions — filtered",
     "sankeyFlowTitle": "Money flow {{year}}",
     "incomeHubLabel": "Income",
-    "sankeyMobileMessage": "This diagram needs more width — view on a larger screen to see the money flow."
+    "sankeyMobileLead": "Income {{income}}, spent on:",
+    "sankeyMobileHint": "On a wider screen this shows as a flow diagram.",
+    "sankeyAria": "Money flow: income {{income}} goes to {{flows}}",
+    "sankeyTableFlow": "Flow",
+    "sankeyTableAmount": "Amount",
+    "sankeyShowTable": "Show as table",
+    "sankeyShowDiagram": "Show as diagram",
+    "sankeySurplus": "Left over",
+    "sankeyWholeYear": "Whole year",
+    "sankeyPeriod": "Period"
   },
   "month": {
     "income": "Income",

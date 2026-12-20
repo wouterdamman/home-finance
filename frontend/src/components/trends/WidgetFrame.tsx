@@ -15,10 +15,12 @@ interface Props {
   onHide: () => void
   onDelete: () => void
   onConfigure?: () => void
+  // Small label-above-number cards (KPI tiles) use a quieter title and less padding.
+  compact?: boolean
   children: ReactNode
 }
 
-export default function WidgetFrame({ id, title, editMode, width, height, onHide, onDelete, onConfigure, children }: Props) {
+export default function WidgetFrame({ id, title, editMode, width, height, onHide, onDelete, onConfigure, compact, children }: Props) {
   const { t } = useTranslation()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !editMode })
   const style = {
@@ -30,15 +32,29 @@ export default function WidgetFrame({ id, title, editMode, width, height, onHide
   }
 
   return (
-    <Paper ref={setNodeRef} style={{ ...style, height: '100%', display: 'flex', flexDirection: 'column' }} shadow="xs" p="sm" withBorder>
-      <Group justify="space-between" mb={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+    <Paper
+      ref={setNodeRef}
+      style={{
+        ...style,
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        background: 'var(--hf-surface)',
+        border: '1px solid var(--hf-border)',
+        borderRadius: 14,
+        padding: compact ? '14px 20px' : '18px 20px',
+      }}
+    >
+      <Group justify="space-between" mb={compact ? 2 : 8} wrap="nowrap" style={{ flexShrink: 0 }}>
         <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
           {editMode && (
             <ActionIcon variant="subtle" color="gray" size="sm" style={{ touchAction: 'none', cursor: 'grab' }} aria-label={t('trends.dragHandle')} {...attributes} {...listeners}>
               <IconGripVertical size={16} />
             </ActionIcon>
           )}
-          <Text size="sm" fw={600} truncate>{title}</Text>
+          {compact
+            ? <Text fz={13} c="var(--hf-text2)" truncate>{title}</Text>
+            : <Text fz={16} fw={600} truncate>{title}</Text>}
         </Group>
         {editMode && (
           <Group gap={2} wrap="nowrap">
