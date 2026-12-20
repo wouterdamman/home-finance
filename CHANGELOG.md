@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/wouterdamman/home-finance/compare/v2.3.0...v2.4.0) (2026-12-20)
+
+
+### Bug Fixes
+
+* **ui:** keep the saved Trends board and fit donut tooltips ([#309](https://github.com/wouterdamman/home-finance/issues/309)) ([a3f1ced](https://github.com/wouterdamman/home-finance/commit/a3f1ceda40d9f8a1e73ca001ed5bd07edea61c44))
+
 ## [2.3.0](https://github.com/wouterdamman/home-finance/compare/v2.2.0...v2.3.0) (2026-12-20)
 
 
