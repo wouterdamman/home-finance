@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Title, Text, Group, Button, Badge, Skeleton, Alert, Table,
   NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal, TextInput, SegmentedControl,
+  SimpleGrid,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { DateInput } from '@mantine/dates'
@@ -22,7 +23,6 @@ import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
 import { localizeCarryoverLabel } from '../lib/carryoverLabel'
 import { getErrorMessage } from '../api/client'
-import HeroStat from '../components/mobile/HeroStat'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 
@@ -161,6 +161,8 @@ export default function MonthOverview() {
     inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
   ))
   const isClosed = period.status === 'closed'
+  const cardStyle = { background: 'var(--hf-surface)', borderColor: 'var(--hf-border)', borderRadius: 14 }
+  const surplusColor = surplusCents < 0 ? 'var(--hf-red)' : 'var(--hf-accent)'
   // Closing December makes the backend create the next year with its January.
   const showNextYearNotice = m === 12 && isClosed && closePeriod.isSuccess
   const nextYearNotice = showNextYearNotice && (
@@ -463,8 +465,8 @@ export default function MonthOverview() {
         {nextYearNotice}
         <Group justify="space-between" wrap="nowrap">
           <Group gap="sm">
-            <Text component={Link} to={`/years/${y}`} c="blue" size="sm">← {y}</Text>
-            <Badge color={isClosed ? 'green' : 'orange'}>{isClosed ? t('month.statusClosed') : t('month.statusOpen')}</Badge>
+            <Text component={Link} to={`/years/${y}`} c="var(--hf-accent)" size="sm" style={{ textDecoration: 'none' }}>← {y}</Text>
+            <Badge variant="light" color={isClosed ? 'gray' : 'emerald'}>{isClosed ? t('month.statusClosed') : t('month.statusOpen')}</Badge>
           </Group>
           <Menu position="bottom-end">
             <Menu.Target>
@@ -481,7 +483,13 @@ export default function MonthOverview() {
         </Group>
         <Title order={3}>{monthName} {y}</Title>
 
-        <HeroStat label={t('month.surplusLabel')} value={<MoneyText cents={surplusCents} span fw={800} size="2.5rem" colored />} />
+        <Paper withBorder p="md" component="section" aria-label={t('monthNotice.totals')} style={cardStyle}>
+          <SimpleGrid cols={3} spacing="xs">
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.income')}</Text><MoneyText cents={incomeTotalCents} fz={16} fw={700} /></Stack>
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.expenses')}</Text><MoneyText cents={expenseTotalCents} fz={16} fw={700} c="var(--hf-red)" /></Stack>
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.surplusLabel')}</Text><MoneyText cents={surplusCents} fz={16} fw={700} c={surplusColor} /></Stack>
+          </SimpleGrid>
+        </Paper>
 
         <Stack gap="xs">
           <Group justify="space-between">
@@ -839,13 +847,13 @@ export default function MonthOverview() {
   }
 
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" maw={1240}>
       {nextYearNotice}
       <Group justify="space-between">
         <Group gap="sm">
-          <Text component={Link} to={`/years/${y}`} c="blue" size="sm">← {y}</Text>
-          <Title order={2}>{monthName} {y}</Title>
-          <Badge color={isClosed ? 'green' : 'orange'}>
+          <Text component={Link} to={`/years/${y}`} c="var(--hf-accent)" size="sm" style={{ textDecoration: 'none' }}>← {y}</Text>
+          <Title order={1} fz={28} style={{ letterSpacing: '-0.02em' }}>{monthName} {y}</Title>
+          <Badge variant="light" color={isClosed ? 'gray' : 'emerald'}>
             {isClosed ? t('month.statusClosed') : t('month.statusOpen')}
           </Badge>
         </Group>
@@ -860,13 +868,13 @@ export default function MonthOverview() {
           )}
           {isAdmin && (isClosed
             ? <Button color="orange" onClick={handleReopen} loading={reopenPeriod.isPending}>{t('month.reopenAction')}</Button>
-            : <Button color="green" onClick={handleClose} loading={closePeriod.isPending}>{t('month.closeAction')}</Button>
+            : <Button onClick={handleClose} loading={closePeriod.isPending}>{t('month.closeAction')}</Button>
           )}
         </Group>
       </Group>
 
       {/* Incomes */}
-      <Paper shadow="xs" p="md" withBorder>
+      <Paper p="md" withBorder style={cardStyle}>
         <Group justify="space-between" mb="sm">
           <Title order={4}>{t('month.income')}</Title>
           <SortControl mode={incomeSort} onChange={setIncomeSort} />
@@ -961,7 +969,7 @@ export default function MonthOverview() {
       </Paper>
 
       {/* Budget lines */}
-      <Paper shadow="xs" p="md" withBorder>
+      <Paper p="md" withBorder style={cardStyle}>
         <Group justify="space-between" mb="sm">
           <Title order={4}>{t('month.expenses')}</Title>
           <SortControl mode={expenseSort} onChange={setExpenseSort} />
@@ -1081,7 +1089,7 @@ export default function MonthOverview() {
       </Paper>
 
       {/* Savings withdrawals */}
-      <Paper shadow="xs" p="md" withBorder>
+      <Paper p="md" withBorder style={cardStyle}>
         <Title order={4} mb="sm">{t('month.savingsWithdrawals')}</Title>
         {savingsWithdrawals.length === 0 ? (
           <Text size="sm" c="dimmed">{t('month.noWithdrawals')}</Text>
@@ -1147,23 +1155,18 @@ export default function MonthOverview() {
 
       {/* Surplus banner */}
       <Paper
-        shadow="xs"
         p="md"
         withBorder
-        style={{
-          background: surplusCents >= 0
-            ? 'light-dark(var(--mantine-color-green-0), var(--mantine-color-green-9))'
-            : 'light-dark(var(--mantine-color-red-0), var(--mantine-color-red-9))',
-        }}
+        style={{ ...cardStyle, background: surplusCents >= 0 ? 'var(--hf-soft)' : 'var(--hf-red-soft)' }}
       >
         <Group justify="space-between">
           <Title order={3}>{t('month.surplusLabel')}</Title>
-          <MoneyText cents={surplusCents} size="xl" fw={800} colored />
+          <MoneyText cents={surplusCents} size="xl" fw={800} c={surplusColor} />
         </Group>
       </Paper>
 
       {/* Splits */}
-      <Paper shadow="xs" p="md" withBorder>
+      <Paper p="md" withBorder style={cardStyle}>
         <Group justify="space-between" mb="sm">
           <Title order={4}>{t('month.splitSection')}</Title>
           <Group gap="xs">
