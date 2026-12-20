@@ -1,0 +1,203 @@
+/*
+ * Inter variable font, latin subset (U+0000-00FF plus common punctuation,
+ * currency and arrows), vendored so CSP `font-src 'self'` holds.
+ * Source: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+ * (web/InterVariable.woff2, Inter 4.1), subset with pyftsubset keeping all
+ * layout features. Licence: SIL OFL 1.1, see ../assets/fonts/Inter-LICENSE.txt.
+ */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../assets/fonts/InterVariable-latin.woff2') format('woff2');
+}
+
+/*
+ * Theme tokens. html[data-hf-theme] is set by AppThemeContext. The second
+ * block per theme overrides the Mantine CSS variables (Mantine v9 names,
+ * checked against @mantine/core styles.css) so stock components follow the
+ * theme; the extra [data-mantine-color-scheme] attribute makes it win over
+ * Mantine's own light/dark variable blocks.
+ */
+
+[data-hf-theme="dark"] {
+  --hf-bg: #1a1b1e;
+  --hf-surface: #25282d;
+  --hf-elevated: #2c3038;
+  --hf-border: #373a40;
+  --hf-text: #ffffff;
+  --hf-text2: #adb5bd;
+  --hf-muted: #909aa3;
+  --hf-accent: #12b886;
+  --hf-blue: #4dabf7;
+  --hf-red: #ff6b6b;
+  --hf-primary: #12b886;
+  --hf-on-primary: #0b1f18;
+  --hf-chart-income: #12b886;
+  --hf-chart-surplus: #228be6;
+  --hf-chart-expenses: #fa5252;
+  --hf-soft: rgba(18,184,134,.15);
+  --hf-red-soft: rgba(250,82,82,.15);
+  --hf-blue-soft: rgba(34,139,230,.18);
+  --hf-grid: rgba(255,255,255,.035);
+}
+
+:root[data-hf-theme="dark"][data-mantine-color-scheme] {
+  --mantine-color-body: #1a1b1e;
+  --mantine-color-text: #ffffff;
+  --mantine-color-bright: #ffffff;
+  --mantine-color-dimmed: #909aa3;
+  --mantine-color-placeholder: #909aa3;
+  --mantine-color-default: #25282d;
+  --mantine-color-default-hover: #2c3038;
+  --mantine-color-default-color: #ffffff;
+  --mantine-color-default-border: #373a40;
+  --mantine-color-anchor: #12b886;
+  --mantine-primary-color-filled: #12b886;
+  --mantine-primary-color-filled-hover: color-mix(in srgb, var(--hf-primary) 88%, #000);
+  --mantine-primary-color-light: rgba(18,184,134,.15);
+  --mantine-primary-color-light-hover: rgba(18,184,134,.15);
+  --mantine-primary-color-light-color: #12b886;
+  --mantine-primary-color-contrast: #0b1f18;
+  color-scheme: dark;
+}
+
+[data-hf-theme="grey"] {
+  --hf-bg: #2e3238;
+  --hf-surface: #383d45;
+  --hf-elevated: #424852;
+  --hf-border: #4f5661;
+  --hf-text: #f1f3f5;
+  --hf-text2: #c9ced4;
+  --hf-muted: #aeb5bd;
+  --hf-accent: #38d9a9;
+  --hf-blue: #74c0fc;
+  --hf-red: #ff8787;
+  --hf-primary: #20c997;
+  --hf-on-primary: #0b1f18;
+  --hf-chart-income: #12b886;
+  --hf-chart-surplus: #339af0;
+  --hf-chart-expenses: #fa5252;
+  --hf-soft: rgba(56,217,169,.16);
+  --hf-red-soft: rgba(255,135,135,.16);
+  --hf-blue-soft: rgba(116,192,252,.18);
+  --hf-grid: rgba(255,255,255,.04);
+}
+
+:root[data-hf-theme="grey"][data-mantine-color-scheme] {
+  --mantine-color-body: #2e3238;
+  --mantine-color-text: #f1f3f5;
+  --mantine-color-bright: #f1f3f5;
+  --mantine-color-dimmed: #aeb5bd;
+  --mantine-color-placeholder: #aeb5bd;
+  --mantine-color-default: #383d45;
+  --mantine-color-default-hover: #424852;
+  --mantine-color-default-color: #f1f3f5;
+  --mantine-color-default-border: #4f5661;
+  --mantine-color-anchor: #38d9a9;
+  --mantine-primary-color-filled: #20c997;
+  --mantine-primary-color-filled-hover: color-mix(in srgb, var(--hf-primary) 88%, #000);
+  --mantine-primary-color-light: rgba(56,217,169,.16);
+  --mantine-primary-color-light-hover: rgba(56,217,169,.16);
+  --mantine-primary-color-light-color: #38d9a9;
+  --mantine-primary-color-contrast: #0b1f18;
+  color-scheme: dark;
+}
+
+[data-hf-theme="light"] {
+  --hf-bg: #f4f5f7;
+  --hf-surface: #ffffff;
+  --hf-elevated: #f1f3f5;
+  --hf-border: #dee2e6;
+  --hf-text: #1a1b1e;
+  --hf-text2: #495057;
+  --hf-muted: #6c757d;
+  --hf-accent: #087f5b;
+  --hf-blue: #1971c2;
+  --hf-red: #c92a2a;
+  --hf-primary: #087f5b;
+  --hf-on-primary: #ffffff;
+  --hf-chart-income: #0ca678;
+  --hf-chart-surplus: #1c7ed6;
+  --hf-chart-expenses: #e03131;
+  --hf-soft: #e6fcf5;
+  --hf-red-soft: #fff5f5;
+  --hf-blue-soft: #e7f5ff;
+  --hf-grid: rgba(0,0,0,.035);
+}
+
+:root[data-hf-theme="light"][data-mantine-color-scheme] {
+  --mantine-color-body: #f4f5f7;
+  --mantine-color-text: #1a1b1e;
+  --mantine-color-bright: #1a1b1e;
+  --mantine-color-dimmed: #6c757d;
+  --mantine-color-placeholder: #6c757d;
+  --mantine-color-default: #ffffff;
+  --mantine-color-default-hover: #f1f3f5;
+  --mantine-color-default-color: #1a1b1e;
+  --mantine-color-default-border: #dee2e6;
+  --mantine-color-anchor: #087f5b;
+  --mantine-primary-color-filled: #087f5b;
+  --mantine-primary-color-filled-hover: color-mix(in srgb, var(--hf-primary) 88%, #000);
+  --mantine-primary-color-light: #e6fcf5;
+  --mantine-primary-color-light-hover: #e6fcf5;
+  --mantine-primary-color-light-color: #087f5b;
+  --mantine-primary-color-contrast: #ffffff;
+  color-scheme: light;
+}
+
+[data-hf-theme="pastel"] {
+  --hf-bg: #f7f2ea;
+  --hf-surface: #fffdf9;
+  --hf-elevated: #f3ece2;
+  --hf-border: #e6dccf;
+  --hf-text: #2d2a32;
+  --hf-text2: #5c5662;
+  --hf-muted: #736b78;
+  --hf-accent: #1f7a5c;
+  --hf-blue: #3a64a8;
+  --hf-red: #b83a35;
+  --hf-primary: #5cc79e;
+  --hf-on-primary: #0f2a20;
+  --hf-chart-income: #2a9d73;
+  --hf-chart-surplus: #4a7fc9;
+  --hf-chart-expenses: #d64f4a;
+  --hf-soft: #dff5ea;
+  --hf-red-soft: #fbe4e1;
+  --hf-blue-soft: #e2ecfa;
+  --hf-grid: rgba(60,40,20,.04);
+}
+
+:root[data-hf-theme="pastel"][data-mantine-color-scheme] {
+  --mantine-color-body: #f7f2ea;
+  --mantine-color-text: #2d2a32;
+  --mantine-color-bright: #2d2a32;
+  --mantine-color-dimmed: #736b78;
+  --mantine-color-placeholder: #736b78;
+  --mantine-color-default: #fffdf9;
+  --mantine-color-default-hover: #f3ece2;
+  --mantine-color-default-color: #2d2a32;
+  --mantine-color-default-border: #e6dccf;
+  --mantine-color-anchor: #1f7a5c;
+  --mantine-primary-color-filled: #5cc79e;
+  --mantine-primary-color-filled-hover: color-mix(in srgb, var(--hf-primary) 88%, #000);
+  --mantine-primary-color-light: #dff5ea;
+  --mantine-primary-color-light-hover: #dff5ea;
+  --mantine-primary-color-light-color: #1f7a5c;
+  --mantine-primary-color-contrast: #0f2a20;
+  color-scheme: light;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--hf-bg, var(--mantine-color-body));
+  background-image:
+    linear-gradient(var(--hf-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hf-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  color: var(--hf-text, var(--mantine-color-text));
+}
