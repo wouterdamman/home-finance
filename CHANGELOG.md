@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/wouterdamman/home-finance/compare/v2.2.0...v2.3.0) (2026-12-20)
+
+
+### Features
+
+* new UI with themes, and split frontend and API into two pods ([#307](https://github.com/wouterdamman/home-finance/issues/307)) ([726f685](https://github.com/wouterdamman/home-finance/commit/726f685ab0241693b2dd028f4b8d13ad0c542088))
+
 ## [2.2.0](https://github.com/wouterdamman/home-finance/compare/v2.1.0...v2.2.0) (2026-12-18)
 
 
