@@ -58,6 +58,9 @@ export default defineConfig({
     // e2e/ is Playwright's; vitest must not try to run it.
     exclude: ['**/node_modules/**', 'dist/**', 'e2e/**'],
     environment: 'jsdom',
+    // Pin the timezone: the sun/time theme tests describe Dutch local time
+    // (fallback location Utrecht), and CI runners are UTC.
+    env: { TZ: 'Europe/Amsterdam' },
     setupFiles: ['./src/test-setup.ts'],
   },
 })
