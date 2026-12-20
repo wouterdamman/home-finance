@@ -46,7 +46,8 @@ frontend-build:
 
 # ── Docker ───────────────────────────────────────────────────────
 build-image:
-	docker build -f deploy/docker/Dockerfile -t home-finance:latest .
+	docker build -f deploy/docker/backend.Dockerfile -t home-finance:latest .
+	docker build -f deploy/docker/frontend.Dockerfile -t home-finance-web:latest .
 
 # ── Lint ─────────────────────────────────────────────────────────
 lint:

@@ -1,26 +1,15 @@
-# All three base images are pinned tag@digest: a tag is mutable, so without the
+# Both base images are pinned tag@digest: a tag is mutable, so without the
 # digest a rebuild of an identical commit can silently pull different bits.
 # Renovate keeps both halves current (docker:pinDigests in renovate.json).
 #
-# The two build stages are pinned to $BUILDPLATFORM (the machine doing the
-# build) instead of running once per target architecture. The frontend output
-# is plain JS/CSS and identical on every architecture, and Go cross-compiles
-# natively, so nothing here needs to run under QEMU emulation. That is what
-# makes the multi-arch release build fast: building the arm64 image used to run
-# `npm ci`, the vite build and the Go compile through an emulated arm64 CPU.
+# The build stage is pinned to $BUILDPLATFORM (the machine doing the build)
+# instead of running once per target architecture: Go cross-compiles natively,
+# so nothing here needs to run under QEMU emulation. That is what makes the
+# multi-arch release build fast. (The frontend image, frontend.Dockerfile,
+# follows the same rule.)
 # Keep it that way: a `RUN` in the final stage executes on the TARGET
 # architecture and would bring the emulation (and the slow build) back.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend
-WORKDIR /app/frontend
-# .npmrc comes along explicitly (package*.json doesn't glob it) so the image
-# build honours ignore-scripts=true exactly like CI and local installs do —
-# otherwise `npm ci` here would still run every dependency's install hooks.
-COPY frontend/package*.json frontend/.npmrc ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
-
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 # Set by buildx for the architecture the image is being built FOR.
 ARG TARGETOS
 ARG TARGETARCH
@@ -38,10 +27,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags="-s -w" -o
 # bases (CA certs + tzdata, no libc) and the binaries are CGO_ENABLED=0, so the
 # switch is transparent to the app.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
-COPY --from=frontend /app/frontend/dist /app/dist
-COPY --from=backend /out/server /app/server
-COPY --from=backend /out/importer /app/importer
-COPY --from=backend /out/migrate-avatars /app/migrate-avatars
+COPY --from=build /out/server /app/server
+COPY --from=build /out/importer /app/importer
+COPY --from=build /out/migrate-avatars /app/migrate-avatars
 WORKDIR /app
 # Stated explicitly rather than inherited from the :nonroot tag: with only the
 # tag carrying it, a base-image change would silently ship a root container.
@@ -49,5 +37,4 @@ WORKDIR /app
 # Helm chart's securityContext.
 USER 65532:65532
 EXPOSE 8080
-ENV STATIC_DIR=/app/dist
 ENTRYPOINT ["/app/server"]
