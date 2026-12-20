@@ -212,6 +212,7 @@ export interface TrendsMonthlyTotal {
   month: number
   incomeTotalCents: number
   expenseTotalCents: number
+  withdrawalsCents: number
   surplusCents: number
 }
 

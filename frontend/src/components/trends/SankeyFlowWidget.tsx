@@ -59,6 +59,12 @@ function SankeyFlowWidget({ year }: Props) {
     // the surplus split with deposits that are already expense lines, so
     // adding it would count the same money twice. What is left after expenses
     // is the surplus, which is what ends up in the pots.
+    // Booked withdrawals from pots count towards the surplus everywhere else
+    // (surplus = income - expenses + withdrawals), so they are a source here.
+    const withdrawals = monthlyTotals.filter(inPeriod).reduce((sum, e) => sum + (e.withdrawalsCents ?? 0), 0)
+    if (withdrawals > 0) {
+      sources.push({ key: 'withdrawals', label: t('trends.sankeyWithdrawals'), kind: 'income', cents: withdrawals })
+    }
     const incomeTotal = sources.reduce((sum, s) => sum + Math.max(0, s.cents), 0)
     const spent = categoriesSum + uncategorized
     const surplus = Math.max(0, incomeTotal - spent)
