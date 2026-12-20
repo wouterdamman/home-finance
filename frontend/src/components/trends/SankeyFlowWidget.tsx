@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { Skeleton, Text, Select } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
-import { useTrendsIncomeSources, useTrendsCategoryTotals, useTrendsPotBalances, useTrendsMonthlyTotals } from '../../api/hooks/usePeriods'
+import { useTrendsIncomeSources, useTrendsCategoryTotals, useTrendsMonthlyTotals } from '../../api/hooks/usePeriods'
 import { incomeSourceLabel } from '../../lib/incomeSourceLabel'
 import { UNCATEGORIZED_CATEGORY_ID } from '../../lib/categoryLabel'
 import { monthNames } from '../../lib/monthNames'
@@ -22,16 +22,14 @@ function SankeyFlowWidget({ year }: Props) {
 
   const incomeQuery = useTrendsIncomeSources()
   const catQuery = useTrendsCategoryTotals()
-  const potQuery = useTrendsPotBalances()
   const monthlyQuery = useTrendsMonthlyTotals()
 
   const incomeData = incomeQuery.data
   const catData = catQuery.data
-  const potData = potQuery.data
   const monthlyTotals = monthlyQuery.data
 
   const flows = useMemo(() => {
-    if (!incomeData || !catData || !potData || !monthlyTotals) return null
+    if (!incomeData || !catData || !monthlyTotals) return null
     const m = Number(month)
     const inPeriod = (e: { year: number; month: number }) => e.year === year && (m === 0 || e.month === m)
 
@@ -57,26 +55,20 @@ function SankeyFlowWidget({ year }: Props) {
     const expenseTotal = monthlyTotals.filter(inPeriod).reduce((sum, e) => sum + e.expenseTotalCents, 0)
     const uncategorized = Math.max(0, expenseTotal - categoriesSum)
 
-    const pots: FlowInput[] = potData.pots.map((p) => ({
-      key: `p${p.id}`,
-      label: p.name,
-      kind: 'saving',
-      cents: potData.entries.filter(inPeriod).reduce((sum, e) => sum + (e.inflow[String(p.id)] ?? 0), 0),
-    }))
-
+    // Pots are deliberately not drawn as destinations: a pot's inflow mixes
+    // the surplus split with deposits that are already expense lines, so
+    // adding it would count the same money twice. What is left after expenses
+    // is the surplus, which is what ends up in the pots.
     const incomeTotal = sources.reduce((sum, s) => sum + Math.max(0, s.cents), 0)
-    const pot = pots.filter((p) => p.cents > 0).sort((a, b) => b.cents - a.cents)
-    const potsSum = pot.reduce((sum, p) => sum + p.cents, 0)
-    const spent = categoriesSum + uncategorized + potsSum
+    const spent = categoriesSum + uncategorized
     const surplus = Math.max(0, incomeTotal - spent)
 
-    // Only expenses and pots compete for the "Other" fold: the surplus node is
+    // Only expenses compete for the "Other" fold: the surplus node is
     // the headline ("what is left") and must never be folded away.
     const room = MAX_NODES_PER_SIDE - (surplus > 0 ? 1 : 0)
     const spendEntries: FlowInput[] = [
       ...categories,
       ...(uncategorized > 0 ? [{ key: 'uncat', label: t('trends.uncategorizedCategory'), kind: 'expense' as const, cents: uncategorized }] : []),
-      ...pot,
     ]
     const destinations: FoldedFlow[] = [
       ...foldFlows(spendEntries, t('trends.otherCategories'), 'expense', room),
@@ -86,7 +78,7 @@ function SankeyFlowWidget({ year }: Props) {
       sources: foldFlows(sources, t('trends.otherSource'), 'income'),
       destinations,
     }
-  }, [incomeData, catData, potData, monthlyTotals, year, month, t])
+  }, [incomeData, catData, monthlyTotals, year, month, t])
 
   const names = monthNames(i18n.language)
   const periodData = [
@@ -94,7 +86,7 @@ function SankeyFlowWidget({ year }: Props) {
     ...names.map((n, i) => ({ value: String(i + 1), label: n })),
   ]
 
-  if (incomeQuery.isLoading || catQuery.isLoading || potQuery.isLoading || monthlyQuery.isLoading) {
+  if (incomeQuery.isLoading || catQuery.isLoading || monthlyQuery.isLoading) {
     return <Skeleton h="100%" />
   }
   if (!flows) return <Text size="sm" c="dimmed">{t('trends.noData')}</Text>
