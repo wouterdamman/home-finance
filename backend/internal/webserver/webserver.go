@@ -5,6 +5,8 @@
 package webserver
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -69,6 +71,12 @@ func New(staticDir string, backend *url.URL) http.Handler {
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			// A client that went away is not an upstream failure; there is
+			// nobody left to send a 502 to either.
+			if errors.Is(err, context.Canceled) {
+				slog.Debug("client canceled proxied request", "path", r.URL.Path)
+				return
+			}
 			slog.Error("upstream error", "path", r.URL.Path, "err", err)
 			// Same body shape as the API's own JSON errors.
 			w.Header().Set("Content-Type", "application/json")
