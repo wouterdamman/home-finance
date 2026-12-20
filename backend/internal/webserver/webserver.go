@@ -55,11 +55,19 @@ func New(staticDir string, backend *url.URL) http.Handler {
 			cleaned := cleanPath(pr.In.URL.Path)
 			pr.SetURL(backend)
 			pr.Out.URL.Path = singleJoin(backend.Path, cleaned)
+			// RawPath is dropped, so an encoded slash (%2F) reaches the API as a
+			// real "/". No API route takes a path parameter that may contain
+			// one; if one ever does, it must come in the query string instead.
+			// Query parameters ReverseProxy cannot parse (e.g. with ";") are
+			// dropped too.
 			pr.Out.URL.RawPath = ""
 			// Behind the Gateway the real client is in the incoming
 			// X-Forwarded-*; keep those as the base SetXForwarded appends to
 			// instead of replacing them with this pod's view (the Gateway's IP,
-			// scheme http).
+			// scheme http). These headers are client-controlled as far as this
+			// pod knows: the API reads none of them today. If it ever does, the
+			// trust boundary is the Gateway, not this proxy; other pods can
+			// reach the web pods and set them too.
 			pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
 			pr.Out.Header.Del("Forwarded")
 			pr.SetXForwarded()
