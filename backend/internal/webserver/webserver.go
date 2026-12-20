@@ -6,6 +6,7 @@ package webserver
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -15,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/wouterdamman/home-finance/internal/httpapi"
+	"github.com/wouterdamman/home-finance/internal/httpsec"
 )
 
 // PermissionsPolicy for static responses. Unlike the API, geolocation is
@@ -43,7 +44,7 @@ func ParseBackendURL(raw string) (*url.URL, error) {
 
 // New builds the handler. staticDir must be the built SPA; backend the API.
 func New(staticDir string, backend *url.URL) http.Handler {
-	static := httpapi.SecurityHeaders(PermissionsPolicy)(cacheControl(staticDir, httpapi.SPAHandler(staticDir)))
+	static := httpsec.SecurityHeaders(PermissionsPolicy)(cacheControl(staticDir, httpsec.SPAHandler(staticDir)))
 
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -69,7 +70,11 @@ func New(staticDir string, backend *url.URL) http.Handler {
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Error("upstream error", "path", r.URL.Path, "err", err)
-			httpapi.Error(w, http.StatusBadGateway, "bad_gateway", "backend unavailable")
+			// Same body shape as the API's own JSON errors.
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":{"code":"bad_gateway","message":"backend unavailable"}}`+"\n")
 		},
 	}
 

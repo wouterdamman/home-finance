@@ -1,4 +1,4 @@
-package httpapi
+package httpsec
 
 import (
 	"net/http"

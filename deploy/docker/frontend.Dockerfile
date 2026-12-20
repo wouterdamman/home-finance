@@ -3,7 +3,7 @@
 # Renovate keeps both halves current (docker:pinDigests in renovate.json).
 #
 # Serves the built SPA and proxies /api, /auth and /integrations to the backend
-# (backend/cmd/web). The image carries no API code and no database access.
+# (backend/cmd/web). The image carries no API code and no database access, and links only the Go standard library (enforced by a test).
 #
 # The two build stages are pinned to $BUILDPLATFORM (the machine doing the
 # build) instead of running once per target architecture. The frontend output

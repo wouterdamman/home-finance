@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"github.com/wouterdamman/home-finance/internal/httpsec"
+
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,7 +11,7 @@ import (
 func TestSecurityHeadersAPIOutputUnchanged(t *testing.T) {
 	h := SecurityHeaders(APIPermissionsPolicy)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	want := map[string]string{
-		"Content-Security-Policy":   contentSecurityPolicy,
+		"Content-Security-Policy":   httpsec.ContentSecurityPolicy,
 		"X-Content-Type-Options":    "nosniff",
 		"X-Frame-Options":           "DENY",
 		"Referrer-Policy":           "same-origin",
