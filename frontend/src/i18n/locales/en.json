@@ -541,5 +541,11 @@
     "month": "Month",
     "viewAll": "View all",
     "saved": "Saved"
+  },
+  "monthNotice": {
+    "decemberClosed": "{{month}} is closed.",
+    "nextYearReady": "{{year}} and January {{year}} have been created.",
+    "goToJanuary": "Go to January {{year}}",
+    "totals": "Month totals"
   }
 }

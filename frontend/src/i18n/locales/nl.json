@@ -541,5 +541,11 @@
     "month": "Maand",
     "viewAll": "Alles bekijken",
     "saved": "Gespaard"
+  },
+  "monthNotice": {
+    "decemberClosed": "{{month}} is afgesloten.",
+    "nextYearReady": "{{year}} en januari {{year}} staan klaar.",
+    "goToJanuary": "Naar januari {{year}}",
+    "totals": "Maandtotalen"
   }
 }

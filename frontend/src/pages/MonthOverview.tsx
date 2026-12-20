@@ -161,6 +161,19 @@ export default function MonthOverview() {
     inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
   ))
   const isClosed = period.status === 'closed'
+  // Closing December makes the backend create the next year with its January.
+  const showNextYearNotice = m === 12 && isClosed && closePeriod.isSuccess
+  const nextYearNotice = showNextYearNotice && (
+    <Paper role="status" withBorder p="md" style={{ background: 'var(--hf-soft)', borderColor: 'var(--hf-accent)', borderRadius: 14 }}>
+      <Group justify="space-between" align="center" gap="md">
+        <Stack gap={2}>
+          <Text fw={600}>{t('monthNotice.decemberClosed', { month: monthNames[m] })}</Text>
+          <Text size="sm" c="var(--hf-text2)">{t('monthNotice.nextYearReady', { year: y + 1 })}</Text>
+        </Stack>
+        <Button component={Link} to={`/months/${y + 1}/1`} size="md">{t('monthNotice.goToJanuary', { year: y + 1 })}</Button>
+      </Group>
+    </Paper>
+  )
   const monthName = monthNames[m]
 
   const categoryById = new Map((categories ?? []).map(c => [c.id, c] as const))
@@ -447,6 +460,7 @@ export default function MonthOverview() {
 
     return (
       <Stack gap="md">
+        {nextYearNotice}
         <Group justify="space-between" wrap="nowrap">
           <Group gap="sm">
             <Text component={Link} to={`/years/${y}`} c="blue" size="sm">← {y}</Text>
@@ -826,6 +840,7 @@ export default function MonthOverview() {
 
   return (
     <Stack gap="lg">
+      {nextYearNotice}
       <Group justify="space-between">
         <Group gap="sm">
           <Text component={Link} to={`/years/${y}`} c="blue" size="sm">← {y}</Text>
