@@ -123,7 +123,7 @@ export default function AppShell() {
             <Stack gap={2} component="nav" aria-label={t('shell.years')} style={{ overflowY: 'auto', minHeight: 0 }}>
               <Text fz={11} fw={600} tt="uppercase" c="var(--hf-muted)" px={12} pb={6} style={{ letterSpacing: '0.08em' }}>{t('shell.years')}</Text>
               {(years ?? []).map((y) => (
-                <RouterNavLink key={y} to={`/years/${y}`} style={({ isActive }) => itemStyle(isActive, true)}>
+                <RouterNavLink key={y} to={`/years/${y}`} style={({ isActive }) => itemStyle(isActive || pathname.startsWith(`/months/${y}/`), true)}>
                   {y}
                 </RouterNavLink>
               ))}

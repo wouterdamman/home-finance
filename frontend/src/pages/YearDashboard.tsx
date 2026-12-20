@@ -293,7 +293,7 @@ export default function YearDashboard() {
                     <Table.Td>
                       {m.periodId ? (
                         <Text component={Link} to={`/months/${y}/${m.month}`} fw={m.status === 'closed' ? 500 : 600} c={m.status === 'closed' ? 'var(--hf-text)' : 'var(--hf-accent)'} style={{ textDecoration: 'none' }}>
-                          {months[m.month - 1]}{m.status !== 'closed' ? ' →' : ''}
+                          {months[m.month - 1]}{m.status !== 'closed' && <span aria-hidden="true"> →</span>}
                         </Text>
                       ) : (
                         <Group gap="xs">

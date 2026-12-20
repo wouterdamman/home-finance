@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Title, Text, Group, Button, Badge, Skeleton, Alert, Table,
@@ -122,6 +122,9 @@ export default function MonthOverview() {
 
   const closePeriod = useClosePeriod(periodId ?? 0, y, m)
   const reopenPeriod = useReopenPeriod(periodId ?? 0, y, m)
+  const resetClose = closePeriod.reset
+  // The page stays mounted when only the route params change; don't carry the success notice over.
+  useEffect(() => { resetClose() }, [y, m, resetClose])
   const createBudgetLine = useCreateBudgetLine(periodId ?? 0, y)
   const updateBudgetLine = useUpdateBudgetLine(periodId ?? 0, y)
   const deleteBudgetLine = useDeleteBudgetLine(periodId ?? 0, y)
@@ -485,9 +488,9 @@ export default function MonthOverview() {
 
         <Paper withBorder p="md" component="section" aria-label={t('monthNotice.totals')} style={cardStyle}>
           <SimpleGrid cols={3} spacing="xs">
-            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.income')}</Text><MoneyText cents={incomeTotalCents} fz={16} fw={700} /></Stack>
-            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.expenses')}</Text><MoneyText cents={expenseTotalCents} fz={16} fw={700} c="var(--hf-red)" /></Stack>
-            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.surplusLabel')}</Text><MoneyText cents={surplusCents} fz={16} fw={700} c={surplusColor} /></Stack>
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.income')}</Text><MoneyText cents={incomeTotalCents} fz={15} fw={700} /></Stack>
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.expenses')}</Text><MoneyText cents={expenseTotalCents} fz={15} fw={700} c="var(--hf-red)" /></Stack>
+            <Stack gap={2}><Text fz={12} c="var(--hf-text2)">{t('month.surplusLabel')}</Text><MoneyText cents={surplusCents} fz={15} fw={700} c={surplusColor} /></Stack>
           </SimpleGrid>
         </Paper>
 
