@@ -50,7 +50,7 @@ export default function BottomTabBar() {
       key: 'settings',
       label: t('shell.profile'),
       icon: IconUser,
-      to: '/settings',
+      to: '/settings?section=profile',
       isActive: (p) => p.startsWith('/settings'),
     },
   ]
