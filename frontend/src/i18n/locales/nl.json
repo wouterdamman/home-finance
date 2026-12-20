@@ -523,5 +523,29 @@
     "notFoundBody": "Dit adres bestaat niet. Controleer de link of ga terug naar het dashboard.",
     "backendUnavailableTitle": "Server niet bereikbaar",
     "backendUnavailableBody": "Je bent nog ingelogd, maar de server reageert niet. Probeer het zo opnieuw."
+  },
+  "shell": {
+    "mainMenu": "Hoofdmenu",
+    "years": "Jaren",
+    "profile": "Profiel"
+  },
+  "yearDash": {
+    "closedCount": "{{closed}} van {{total}} maanden afgesloten",
+    "goToMonth": "Naar {{month}}",
+    "totals": "Jaartotalen",
+    "avgPerMonth": "gem. {{amount}} per maand",
+    "pctOfIncome": "{{percent}}% van de inkomsten",
+    "totalSaved": "Totaal gespaard",
+    "inPots": "in {{count}} spaarpotjes",
+    "perMonth": "Per maand",
+    "month": "Maand",
+    "viewAll": "Alles bekijken",
+    "saved": "Gespaard"
+  },
+  "monthNotice": {
+    "decemberClosed": "{{month}} is afgesloten.",
+    "nextYearReady": "{{year}} en januari {{year}} staan klaar.",
+    "goToJanuary": "Naar januari {{year}}",
+    "totals": "Maandtotalen"
   }
 }

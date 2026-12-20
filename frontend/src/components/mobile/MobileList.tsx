@@ -96,7 +96,7 @@ interface MobileListProps {
 
 export default function MobileList({ children }: MobileListProps) {
   return (
-    <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+    <Paper withBorder radius="lg" style={{ overflow: 'hidden', background: 'var(--hf-surface)', borderColor: 'var(--hf-border)' }}>
       <SwipeableList type={SwipeListType.IOS} fullSwipe={false}>
         {Children.toArray(children)}
       </SwipeableList>

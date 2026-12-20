@@ -523,5 +523,29 @@
     "notFoundBody": "This address doesn't exist. Check the link, or go back to the dashboard.",
     "backendUnavailableTitle": "Can't reach the server",
     "backendUnavailableBody": "You're still signed in, but the server isn't responding. Try again in a moment."
+  },
+  "shell": {
+    "mainMenu": "Main menu",
+    "years": "Years",
+    "profile": "Profile"
+  },
+  "yearDash": {
+    "closedCount": "{{closed}} of {{total}} months closed",
+    "goToMonth": "Go to {{month}}",
+    "totals": "Year totals",
+    "avgPerMonth": "avg. {{amount}} per month",
+    "pctOfIncome": "{{percent}}% of income",
+    "totalSaved": "Total saved",
+    "inPots": "in {{count}} pots",
+    "perMonth": "Per month",
+    "month": "Month",
+    "viewAll": "View all",
+    "saved": "Saved"
+  },
+  "monthNotice": {
+    "decemberClosed": "{{month}} is closed.",
+    "nextYearReady": "{{year}} and January {{year}} have been created.",
+    "goToJanuary": "Go to January {{year}}",
+    "totals": "Month totals"
   }
 }

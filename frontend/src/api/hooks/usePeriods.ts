@@ -167,6 +167,8 @@ export function useClosePeriod(periodId: number, year: number, month: number) {
         qc.invalidateQueries({ queryKey: ['year-summary', y] })
       }
       qc.invalidateQueries({ queryKey: ['pots'] })
+      // Closing December creates the next year (and reopening may drop it); the sidebar reads this.
+      qc.invalidateQueries({ queryKey: ['years'] })
       invalidatePotLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
@@ -251,6 +253,8 @@ export function useReopenPeriod(periodId: number, year: number, month: number) {
         qc.invalidateQueries({ queryKey: ['year-summary', y] })
       }
       qc.invalidateQueries({ queryKey: ['pots'] })
+      // Closing December creates the next year (and reopening may drop it); the sidebar reads this.
+      qc.invalidateQueries({ queryKey: ['years'] })
       invalidatePotLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },
