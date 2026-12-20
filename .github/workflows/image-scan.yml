@@ -22,13 +22,20 @@ permissions:
   contents: read
   issues: write
 
-env:
-  IMAGE: ghcr.io/wouterdamman/home-finance:latest
-
 jobs:
   scan:
-    name: Scan the live image
+    name: Scan the live ${{ matrix.name }} image
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            image: ghcr.io/wouterdamman/home-finance:latest
+          - name: web
+            image: ghcr.io/wouterdamman/home-finance-web:latest
+    env:
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
