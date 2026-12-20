@@ -18,11 +18,11 @@ interface Props {
 
 function KpiWidget({ metric, filter, allYears }: Props) {
   if (metric === 'yearsTracked') {
-    return <Text size="lg" fw={700}>{allYears.length}</Text>
+    return <Text fz={26} fw={700} lh={1.2}>{allYears.length}</Text>
   }
   const row = allYears.find((y) => y.year === filter.year)
   const cents = row ? metricCents(row, metric) : 0
-  return <MoneyText cents={cents} size="lg" fw={700} colored={metric === 'surplus'} />
+  return <MoneyText cents={cents} fz={26} fw={700} lh={1.2} colored={metric === 'surplus'} />
 }
 
 // Memoized so toggling edit mode / opening the config modal / changing the

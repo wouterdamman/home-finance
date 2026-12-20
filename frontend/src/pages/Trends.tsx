@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Title, Skeleton, Alert, Stack, SimpleGrid, Group, Select, ActionIcon, Tooltip, Button, Chip, Text } from '@mantine/core'
+import '../styles/trends.css'
 import { useMediaQuery } from '@mantine/hooks'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -326,14 +327,19 @@ export default function Trends() {
   const yearOptions = registeredYears.length > 0 ? registeredYears.map(String) : [String(filter.year)]
 
   return (
-    <Stack gap="xl">
+    <Stack gap={isMobile ? 16 : 24} className="hf-trends">
       <Group justify="space-between" wrap="wrap">
-        <Title order={isMobile ? 3 : 2}>{t('trends.title')}</Title>
-        <Tooltip label={editMode ? t('trends.doneEditing') : t('trends.editDashboard')}>
-          <ActionIcon variant={editMode ? 'filled' : 'subtle'} size="lg" aria-label={editMode ? t('trends.doneEditing') : t('trends.editDashboard')} onClick={() => setEditMode((v) => !v)}>
-            {editMode ? <IconCheck size={18} /> : <IconPencil size={18} />}
-          </ActionIcon>
-        </Tooltip>
+        <Title order={1} fz={isMobile ? 22 : 28} fw={700} style={{ letterSpacing: '-0.02em' }}>{t('trends.title')}</Title>
+        <Button
+          variant={editMode ? 'filled' : 'default'}
+          mih={44}
+          radius={10}
+          fw={500}
+          leftSection={editMode ? <IconCheck size={16} /> : <IconPencil size={16} />}
+          onClick={() => setEditMode((v) => !v)}
+        >
+          {editMode ? t('trends.doneEditing') : t('trends.editDashboard')}
+        </Button>
       </Group>
 
       <Group justify="space-between" wrap="wrap" align="flex-end">
@@ -355,7 +361,7 @@ export default function Trends() {
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <SortableContext items={visibleWidgets.map((w) => w.id)} strategy={rectSortingStrategy}>
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} style={{ gridAutoFlow: 'dense', gridAutoRows: `${ROW_UNIT_PX}px` }}>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={isMobile ? 10 : 16} style={{ gridAutoFlow: 'dense', gridAutoRows: `${ROW_UNIT_PX}px` }}>
               {visibleWidgets.map((w) => (
                 <WidgetFrame
                   key={w.id}
@@ -364,6 +370,7 @@ export default function Trends() {
                   editMode={editMode}
                   width={Math.min(w.width, maxWidgetWidth) as WidgetWidth}
                   height={w.height}
+                  compact={w.config.type === 'kpi'}
                   onHide={() => handleSetVisible(w.id, false)}
                   onDelete={() => handleDeleteWidget(w.id)}
                   onConfigure={() => { setEditingWidgetId(w.id); setModalOpened(true) }}

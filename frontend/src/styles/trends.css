@@ -1,0 +1,19 @@
+/*
+ * Trends page chart chrome: recessive grid and axis ink from the theme tokens,
+ * so charts follow the dark / grey / light / pastel themes instead of
+ * Mantine's fixed grey. Series colours are untouched (chart palette).
+ */
+.hf-trends .recharts-cartesian-grid line {
+  stroke: var(--hf-border);
+  stroke-opacity: 0.7;
+}
+
+.hf-trends .recharts-cartesian-axis-tick-value,
+.hf-trends .recharts-cartesian-axis-tick text {
+  fill: var(--hf-text2);
+}
+
+.hf-trends .recharts-cartesian-axis-line,
+.hf-trends .recharts-cartesian-axis-tick-line {
+  stroke: var(--hf-border);
+}
