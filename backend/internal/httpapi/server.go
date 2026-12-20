@@ -42,7 +42,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 	// limiter to an unauthenticated route would need a trusted-proxy-aware
 	// client IP first — not this.
 	r.Use(middleware.Recoverer)
-	r.Use(securityHeaders)
+	r.Use(SecurityHeaders(APIPermissionsPolicy))
 	r.Use(bodyLimit)
 	r.Use(sm.LoadAndSave)
 
