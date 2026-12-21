@@ -1176,6 +1176,18 @@ func (s *Server) handleCreateIncomeEntry(w http.ResponseWriter, r *http.Request)
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "label": body.Label, "amountCents": body.AmountCents, "entryType": "normal", "notes": body.Notes, "sortOrder": body.SortOrder})
 }
 
+// carryoverEntryRefused answers 409 for the income entry a close writes into
+// the next month. It mirrors that close's carryover_out ledger row, so it only
+// changes by reopening the month it came from.
+func carryoverEntryRefused(w http.ResponseWriter, entryType string) bool {
+	if entryType != "carryover" {
+		return false
+	}
+	Error(w, http.StatusConflict, "carryover_entry",
+		"the carryover entry comes from closing the previous month; reopen that month to change it")
+	return true
+}
+
 func (s *Server) handleUpdateIncomeEntry(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt64(r, "id")
 	if !ok {
@@ -1197,11 +1209,15 @@ func (s *Server) handleUpdateIncomeEntry(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var periodID int64
-	if err := s.pool.QueryRow(r.Context(), `SELECT period_id FROM income_entries WHERE id=$1`, id).Scan(&periodID); err != nil {
+	var entryType string
+	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, entry_type FROM income_entries WHERE id=$1`, id).Scan(&periodID, &entryType); err != nil {
 		Error(w, http.StatusNotFound, "not_found", "income entry not found")
 		return
 	}
 	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+		return
+	}
+	if carryoverEntryRefused(w, entryType) {
 		return
 	}
 	if _, err := s.pool.Exec(r.Context(), `UPDATE income_entries SET label=$2,amount_cents=$3,notes=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.Notes, body.SortOrder); err != nil {
@@ -1221,11 +1237,15 @@ func (s *Server) handleDeleteIncomeEntry(w http.ResponseWriter, r *http.Request)
 	var periodID, amountCents int64
 	var sourceID *int64
 	var label *string
-	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, source_id, amount_cents, label FROM income_entries WHERE id=$1`, id).Scan(&periodID, &sourceID, &amountCents, &label); err != nil {
+	var entryType string
+	if err := s.pool.QueryRow(r.Context(), `SELECT period_id, source_id, amount_cents, label, entry_type FROM income_entries WHERE id=$1`, id).Scan(&periodID, &sourceID, &amountCents, &label, &entryType); err != nil {
 		Error(w, http.StatusNotFound, "not_found", "income entry not found")
 		return
 	}
 	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+		return
+	}
+	if carryoverEntryRefused(w, entryType) {
 		return
 	}
 	if amountCents != 0 {

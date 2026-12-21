@@ -185,3 +185,37 @@ func TestArchivedMasterdataIsNotCopiedIntoNewPeriod(t *testing.T) {
 		t.Errorf("February entry for the archived source: want 0, got %d", n)
 	}
 }
+
+// row. Editing or deleting it would leave the two out of step.
+func TestCarryoverIncomeEntryIsReadOnly(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	ctx := context.Background()
+	const year = 2030
+	wipeTestYear(t, pool, year)
+
+	novID := createTestPeriod(t, c, year, 11)
+	addIncome(t, c, novID, "ZTest salary", 10000)
+	insertSplit(t, pool, novID, carryoverPotID(t, pool), "100")
+	wantStatus(t, c, closePeriod(t, c, novID), "close November", http.StatusNoContent, "")
+
+	var entryID, amount int64
+	if err := pool.QueryRow(ctx, `
+		SELECT ie.id, ie.amount_cents FROM income_entries ie JOIN periods p ON p.id=ie.period_id
+		WHERE p.year=$1 AND p.month=12 AND ie.entry_type='carryover'`, year).Scan(&entryID, &amount); err != nil {
+		t.Fatalf("carryover entry in December: %v", err)
+	}
+	if amount != 10000 {
+		t.Fatalf("carryover amount: want 10000, got %d", amount)
+	}
+	path := "/api/incomes/" + strconv.FormatInt(entryID, 10)
+	resp := c.do(http.MethodPut, path, map[string]any{"amountCents": 1, "notes": "", "sortOrder": 0})
+	wantStatus(t, c, resp, "edit carryover entry", http.StatusConflict, "carryover_entry")
+	if _, err := pool.Exec(ctx, `UPDATE income_entries SET amount_cents=0 WHERE id=$1`, entryID); err != nil {
+		t.Fatalf("zero the entry: %v", err)
+	}
+	wantStatus(t, c, c.do(http.MethodDelete, path, nil), "delete carryover entry", http.StatusConflict, "carryover_entry")
+	if n := countRows(t, pool, `SELECT count(*) FROM income_entries WHERE id=$1`, entryID); n != 1 {
+		t.Errorf("carryover entry rows after refused delete: want 1, got %d", n)
+	}
+}
