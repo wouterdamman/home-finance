@@ -415,8 +415,8 @@ func TestParseExportFormatWithLinkColumns(t *testing.T) {
 		{"Datum", "Categorie", "Omschrijving", "Bedrag", "Status", "Spaarpot", "Kind", "Eigenaar"},
 		{"2026-07-03", "Boodschappen", "AH", 100.0, "Betaald", "Noodfonds", "", ""},
 		{"2026-07-04", "Boodschappen", "Cadeau", 50.0, "Verwacht", "Noodfonds", "", ""},
-		{"2026-07-05", "Boodschappen", "Speelgoed", 20.0, "Betaald", "", "Lize", "kind"},
-		{"2026-07-06", "Boodschappen", "Zak", 10.0, "Betaald", "", "Stan", "ons"},
+		{"2026-07-05", "Boodschappen", "Speelgoed", 20.0, "Betaald", "", "Mila", "kind"},
+		{"2026-07-06", "Boodschappen", "Zak", 10.0, "Betaald", "", "Finn", "ons"},
 		{"2026-07-07", "Boodschappen", "Losse", 5.0, "Betaald", "", "", ""},
 		{},
 		{"Inkomsten transacties"},
@@ -466,8 +466,8 @@ func TestParseExportFormatWithLinkColumns(t *testing.T) {
 	wantTx := []want{
 		{status: "paid", pot: "Noodfonds", cents: 10000},
 		{status: "expected", pot: "Noodfonds", cents: 5000},
-		{status: "paid", kid: "Lize", owner: "theirs", cents: 2000},
-		{status: "paid", kid: "Stan", owner: "ours", cents: 1000},
+		{status: "paid", kid: "Mila", owner: "theirs", cents: 2000},
+		{status: "paid", kid: "Finn", owner: "ours", cents: 1000},
 		{status: "paid", cents: 500},
 	}
 	for i, w := range wantTx {
