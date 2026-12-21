@@ -16,6 +16,7 @@ import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteT
 import { useCategoryDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
 import { useCategories, usePots, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
+import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
@@ -204,26 +205,16 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
   if (isLoading) return <Skeleton h={200} />
 
   const settleForm = (
-    <>
-      <DateInput
-        label={t('tx.paidDate')}
-        value={settleDate}
-        onChange={setSettleDate}
-        valueFormat="DD-MM-YYYY"
-      />
-      <NumberInput
-        label={t('common.amount')}
-        value={settleAmount}
-        onChange={setSettleAmount}
-        decimalSeparator=","
-        decimalScale={2}
-        prefix="€ "
-        hideControls
-      />
-      <Button loading={markPaidTx.isPending} disabled={!parseCents(settleAmount)} onClick={saveSettleTx}>
-        {t('tx.markPaid')}
-      </Button>
-    </>
+    <SettleForm
+      dateLabel={t('tx.paidDate')}
+      submitLabel={t('tx.markPaid')}
+      date={settleDate}
+      onDateChange={setSettleDate}
+      amount={settleAmount}
+      onAmountChange={setSettleAmount}
+      loading={markPaidTx.isPending}
+      onSubmit={saveSettleTx}
+    />
   )
 
   if (isMobile) {

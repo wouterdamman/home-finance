@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ActionIcon, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
+import { ActionIcon, Button, Checkbox, Group, Modal, NumberInput, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
 import DateInput from '../DateInput'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
@@ -15,6 +15,7 @@ import type { SavingsDeposit } from '../../api/types'
 import { parseToCents } from '../../lib/money'
 import MoneyText from '../MoneyText'
 import TxStatusBadge from '../TxStatusBadge'
+import SettleForm from '../SettleForm'
 import MobileList, { MobileListRow } from '../mobile/MobileList'
 import BottomSheet from '../mobile/BottomSheet'
 
@@ -48,6 +49,9 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
   const [date, setDate] = useState<string | null>(null)
   const [repeats, setRepeats] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [settleId, setSettleId] = useState<number | null>(null)
+  const [settleAmount, setSettleAmount] = useState<number | string>('')
+  const [settleDate, setSettleDate] = useState<string | null>(null)
   const createDeposit = useCreateSavingsDeposit(periodId)
   const deleteTx = useDeleteTransaction(periodId)
   const markPaid = useMarkTransactionPaid(periodId)
@@ -103,7 +107,33 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
     confirmProps: { color: 'red' },
     onConfirm: () => deleteTx.mutate(d.id, { onError }),
   })
-  const handleMarkPaid = (d: SavingsDeposit) => markPaid.mutate({ id: d.id, txDate: d.entryDate || defaultDate }, { onError })
+  // Settling asks for the real date and amount, like the transactions page:
+  // the deposit lands in the pot on this date, and a copied-forward deposit
+  // only carries the first of the month as a placeholder.
+  const startSettle = (d: SavingsDeposit) => {
+    setSettleId(d.id)
+    setSettleAmount(d.amountCents / 100)
+    setSettleDate(defaultDate)
+  }
+  const saveSettle = () => {
+    if (settleId === null) return
+    markPaid.mutate(
+      { id: settleId, txDate: settleDate ?? defaultDate, amountCents: parseCents(settleAmount) },
+      { onSuccess: () => setSettleId(null), onError },
+    )
+  }
+  const settleForm = (
+    <SettleForm
+      dateLabel={t('tx.paidDate')}
+      submitLabel={t('tx.markPaid')}
+      date={settleDate}
+      onDateChange={setSettleDate}
+      amount={settleAmount}
+      onAmountChange={setSettleAmount}
+      loading={markPaid.isPending}
+      onSubmit={saveSettle}
+    />
+  )
 
   const ownerControl = selected?.kind === 'kid' && (
     <SegmentedControl
@@ -140,12 +170,7 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
                   <MoneyText cents={d.amountCents} fw={600} />
                 </Group>
               )}
-              onClick={!isClosed && d.status === 'expected' ? () => modals.openConfirmModal({
-                title: label(d),
-                children: <Text size="sm">{t('tx.markPaid')}?</Text>,
-                labels: { confirm: t('tx.markPaid'), cancel: t('common.cancel') },
-                onConfirm: () => handleMarkPaid(d),
-              }) : undefined}
+              onClick={!isClosed && d.status === 'expected' ? () => startSettle(d) : undefined}
               swipeAction={!isClosed ? {
                 label: <IconTrash size={18} />,
                 destructive: true,
@@ -171,6 +196,9 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
           <NumberInput label={t('common.amount')} value={amount} onChange={setAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" />
           {repeatsControl}
           <Button disabled={!canAdd} loading={createDeposit.isPending} onClick={handleAdd}>{t('common.add')}</Button>
+        </BottomSheet>
+        <BottomSheet opened={settleId !== null} onClose={() => setSettleId(null)} title={t('tx.markPaid')}>
+          {settleForm}
         </BottomSheet>
       </Stack>
     )
@@ -204,7 +232,7 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
                       <Group gap={4} wrap="nowrap" justify="flex-end">
                         {d.status === 'expected' && (
                           <Tooltip label={t('tx.markPaid')}>
-                            <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('tx.markPaid')} onClick={() => handleMarkPaid(d)}><IconCircleCheck size={14} /></ActionIcon>
+                            <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('tx.markPaid')} onClick={() => startSettle(d)}><IconCircleCheck size={14} /></ActionIcon>
                           </Tooltip>
                         )}
                         <ActionIcon color="red" size="sm" variant="subtle" aria-label={t('common.delete')} onClick={() => handleDelete(d)}><IconTrash size={14} /></ActionIcon>
@@ -235,6 +263,9 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
           <Button size="sm" disabled={!canAdd} loading={createDeposit.isPending} onClick={handleAdd}>{t('month.addDeposit')}</Button>
         </Group>
       )}
+      <Modal opened={settleId !== null} onClose={() => setSettleId(null)} title={t('tx.markPaid')}>
+        <Stack gap="sm">{settleForm}</Stack>
+      </Modal>
     </Paper>
   )
 }
