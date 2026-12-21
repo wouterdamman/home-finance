@@ -110,4 +110,20 @@ describe('ReauthConfirmModal', () => {
     await tick(5000)
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
+
+  it('says the popup was blocked instead of reporting a cancelled verification', async () => {
+    vi.stubGlobal('open', vi.fn(() => null))
+    const onConfirm = vi.fn()
+    renderModal({ opened: true, onConfirm, onClose: vi.fn() })
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'common.verifyIdentity' }).click()
+    })
+    await tick(2000)
+
+    expect(screen.getByText('common.verifyIdentityBlocked')).toBeTruthy()
+    expect(screen.queryByText('common.verifyIdentityCancelled')).toBeNull()
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeTruthy()
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
 })

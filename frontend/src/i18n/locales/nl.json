@@ -519,6 +519,7 @@
     "verifyIdentityHint": "Er opent een popup met de Authentik-inlogpagina. Bevestig daar je identiteit om deze actie te voltooien.",
     "verifyIdentityPending": "Wachten op bevestiging…",
     "verifyIdentityCancelled": "Verificatie geannuleerd of venster gesloten.",
+    "verifyIdentityBlocked": "Je browser heeft de popup geblokkeerd. Sta popups toe voor deze site en probeer het opnieuw.",
     "retry": "Opnieuw proberen",
     "theme": "Thema",
     "themeLight": "Licht",

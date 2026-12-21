@@ -519,6 +519,7 @@
     "verifyIdentityHint": "A popup will open Authentik's login page. Confirming your identity there completes this action.",
     "verifyIdentityPending": "Waiting for confirmation…",
     "verifyIdentityCancelled": "Verification cancelled or window closed.",
+    "verifyIdentityBlocked": "Your browser blocked the popup. Allow popups for this site, then try again.",
     "retry": "Retry",
     "theme": "Theme",
     "themeLight": "Light",
