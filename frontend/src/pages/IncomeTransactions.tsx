@@ -16,6 +16,7 @@ import { useIncomeTransactions, useCreateIncomeTransaction, useUpdateIncomeTrans
 import { useIncomeSourceDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
 import { useIncomeSources } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
+import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
@@ -183,26 +184,16 @@ function SourceTab({ periodId, sourceId, isClosed }: { periodId: number; sourceI
   if (isLoading) return <Skeleton h={200} />
 
   const settleForm = (
-    <>
-      <DateInput
-        label={t('tx.receivedDate')}
-        value={settleDate}
-        onChange={setSettleDate}
-        valueFormat="DD-MM-YYYY"
-      />
-      <NumberInput
-        label={t('common.amount')}
-        value={settleAmount}
-        onChange={setSettleAmount}
-        decimalSeparator=","
-        decimalScale={2}
-        prefix="€ "
-        hideControls
-      />
-      <Button loading={markReceivedTx.isPending} disabled={!parseCents(settleAmount)} onClick={saveSettleTx}>
-        {t('tx.markReceived')}
-      </Button>
-    </>
+    <SettleForm
+      dateLabel={t('tx.receivedDate')}
+      submitLabel={t('tx.markReceived')}
+      date={settleDate}
+      onDateChange={setSettleDate}
+      amount={settleAmount}
+      onAmountChange={setSettleAmount}
+      loading={markReceivedTx.isPending}
+      onSubmit={saveSettleTx}
+    />
   )
 
   if (isMobile) {
