@@ -99,6 +99,8 @@ func countRows(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int 
 	return n
 }
 
+// A parent's budget line sums its children's transactions. When the child
+// still owns a line from before it was nested, a parent line in the same
 // month counts every child transaction twice.
 func TestParentLineRefusedWhileChildHasLine(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -140,6 +142,7 @@ func TestParentLineRefusedWhileChildHasLine(t *testing.T) {
 	}
 }
 
+// Archiving a category or income source has to stop it from being copied into
 // every new month.
 func TestArchivedMasterdataIsNotCopiedIntoNewPeriod(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -186,6 +189,7 @@ func TestArchivedMasterdataIsNotCopiedIntoNewPeriod(t *testing.T) {
 	}
 }
 
+// The carryover income entry mirrors the previous month's carryover_out ledger
 // row. Editing or deleting it would leave the two out of step.
 func TestCarryoverIncomeEntryIsReadOnly(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -220,6 +224,8 @@ func TestCarryoverIncomeEntryIsReadOnly(t *testing.T) {
 	}
 }
 
+// A paid transaction with a destination books a deposit. Without a budget line
+// that sums the category's transactions the month records no expense for it,
 // so the pot would grow out of nothing.
 func TestLinkedTransactionNeedsTrackingLine(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -276,6 +282,8 @@ func TestLinkedTransactionNeedsTrackingLine(t *testing.T) {
 	}
 }
 
+// Closing a month writes its carryover into the next one. With the month before
+// it still open, that earlier month can never be closed again: its own
 // carryover would have to land in a month that is already closed.
 func TestCloseRefusedWhilePreviousMonthOpen(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -294,6 +302,7 @@ func TestCloseRefusedWhilePreviousMonthOpen(t *testing.T) {
 	wantStatus(t, c, closePeriod(t, c, aprilID), "close April after March", http.StatusNoContent, "")
 }
 
+// The kind decides what a pot's ledger rows mean (savings versus the carryover
 // buffer), so it cannot change once the pot holds history.
 func TestPotKindLockedOnceInUse(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -313,6 +322,7 @@ func TestPotKindLockedOnceInUse(t *testing.T) {
 	wantStatus(t, c, resp, "rename a pot with history", http.StatusNoContent, "")
 }
 
+// Every balance screen leaves archived pots out, so archiving one that still
 // holds money makes that money disappear from view.
 func TestArchivePotRefusedWithBalance(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
@@ -336,4 +346,44 @@ func TestArchivePotRefusedWithBalance(t *testing.T) {
 	}
 	wantStatus(t, c, c.do(http.MethodPost, path, nil), "archive empty pot", http.StatusNoContent, "")
 	wantStatus(t, c, c.do(http.MethodPost, path, nil), "unarchive pot", http.StatusNoContent, "")
+}
+
+// Input the client can fix must come back as 4xx, not as a 500.
+func TestWriteErrorsAreClientErrors(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	const year = 2033
+	wipeTestYear(t, pool, year)
+
+	catID := createTestCategory(t, c, pool, "ZTest Errors 2033", true)
+	srcID := createTestIncomeSource(t, c, pool, "ZTest Errors Source 2033")
+	potID := createTestPot(t, pool, "ZTest Errors Pot 2033", "normal", 900)
+	periodID := createTestPeriod(t, c, year, 6)
+
+	income := func() *http.Response {
+		return c.do(http.MethodPost, periodPath(periodID, "/incomes"), map[string]any{"sourceId": srcID, "amountCents": 100, "sortOrder": 0})
+	}
+	wantStatus(t, c, income(), "first income entry", http.StatusCreated, "")
+	wantStatus(t, c, income(), "second income entry for the same source", http.StatusConflict, "conflict")
+
+	wantStatus(t, c, createBudgetLine(c, periodID, catID), "first budget line", http.StatusCreated, "")
+	wantStatus(t, c, createBudgetLine(c, periodID, catID), "second budget line for the same category", http.StatusConflict, "conflict")
+
+	resp := c.do(http.MethodPost, periodPath(periodID, "/transactions"), map[string]any{
+		"categoryId": catID, "amountCents": 100, "description": "ZTest", "txDate": "10-06-2033",
+	})
+	wantStatus(t, c, resp, "transaction with a malformed date", http.StatusBadRequest, "bad_request")
+	resp = c.do(http.MethodPost, periodPath(periodID, "/transactions"), map[string]any{
+		"categoryId": int64(-1), "amountCents": 100, "description": "ZTest", "txDate": "2033-06-10",
+	})
+	wantStatus(t, c, resp, "transaction for an unknown category", http.StatusNotFound, "not_found")
+	resp = c.do(http.MethodPost, periodPath(periodID, "/income-transactions"), map[string]any{
+		"sourceId": srcID, "amountCents": 100, "description": "ZTest", "txDate": "10-06-2033",
+	})
+	wantStatus(t, c, resp, "income transaction with a malformed date", http.StatusBadRequest, "bad_request")
+
+	resp = c.do(http.MethodPut, periodPath(periodID, "/splits"), map[string]any{"splits": []map[string]any{
+		{"potId": potID, "percentage": "30"}, {"potId": potID, "percentage": "20"},
+	}})
+	wantStatus(t, c, resp, "splits naming a pot twice", http.StatusBadRequest, "bad_request")
 }

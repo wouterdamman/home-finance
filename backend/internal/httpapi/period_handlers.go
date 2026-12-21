@@ -1192,7 +1192,7 @@ func (s *Server) handleCreateIncomeEntry(w http.ResponseWriter, r *http.Request)
 	if err := s.pool.QueryRow(r.Context(),
 		`INSERT INTO income_entries (period_id,source_id,label,amount_cents,entry_type,notes,sort_order) VALUES ($1,$2,$3,$4,'normal',$5,$6) RETURNING id`,
 		periodID, body.SourceID, body.Label, body.AmountCents, body.Notes, body.SortOrder).Scan(&id); err != nil {
-		dbError(w, "handleCreateIncomeEntry", err)
+		mapDBError(w, "handleCreateIncomeEntry", err)
 		return
 	}
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "label": body.Label, "amountCents": body.AmountCents, "entryType": "normal", "notes": body.Notes, "sortOrder": body.SortOrder})
@@ -1355,7 +1355,7 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		 VALUES ($1,$2,$3,$4,COALESCE((SELECT is_itemized FROM categories WHERE id=$2),false),$5)
 		 RETURNING id, tracks_transactions`,
 		periodID, body.CategoryID, body.Label, body.AmountCents, body.SortOrder).Scan(&id, &tracksTransactions); err != nil {
-		dbError(w, "handleCreateBudgetLine", err)
+		mapDBError(w, "handleCreateBudgetLine", err)
 		return
 	}
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": tracksTransactions, "sortOrder": body.SortOrder})
@@ -1577,6 +1577,19 @@ func destinationRefusal(w http.ResponseWriter, err error) bool {
 	return false
 }
 
+// validTxDate answers 400 for a date that is not YYYY-MM-DD. Postgres would
+// otherwise read it by its DateStyle and store 10-06 as October 6th.
+func validTxDate(w http.ResponseWriter, txDate *string) bool {
+	if txDate == nil {
+		return true
+	}
+	if _, err := time.Parse("2006-01-02", *txDate); err != nil {
+		Error(w, http.StatusBadRequest, "bad_request", "txDate must be YYYY-MM-DD")
+		return false
+	}
+	return true
+}
+
 // yearLockedForLinkedEntries answers 409 year_locked when a transaction's linked
 // ledger row sits in a locked year. It reports whether the caller may proceed.
 func yearLockedForLinkedEntries(ctx context.Context, dbTx pgx.Tx, w http.ResponseWriter, txID int64) (bool, error) {
@@ -1624,6 +1637,9 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or paid")
 		return
 	}
+	if !validTxDate(w, body.TxDate) {
+		return
+	}
 	// A paid transaction with a destination books a ledger row dated tx_date,
 	// so it needs a date, and that date's year has to be writable.
 	var dateYear int
@@ -1661,7 +1677,7 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 		if destinationRefusal(w, err) {
 			return
 		}
-		dbError(w, "handleCreateTransaction", err)
+		mapDBError(w, "handleCreateTransaction", err)
 		return
 	}
 	if err := dbTx.Commit(ctx); err != nil {
@@ -1930,11 +1946,14 @@ func (s *Server) handleCreateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or received")
 		return
 	}
+	if !validTxDate(w, body.TxDate) {
+		return
+	}
 	var id int64
 	if err := s.pool.QueryRow(r.Context(),
 		`INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date,status) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
 		periodID, body.SourceID, body.AmountCents, body.Description, body.TxDate, status).Scan(&id); err != nil {
-		dbError(w, "handleCreateIncomeTransaction", err)
+		mapDBError(w, "handleCreateIncomeTransaction", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_transaction.create", "income_transaction", id, map[string]any{"periodId": periodID, "sourceId": body.SourceID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
@@ -2468,7 +2487,13 @@ func (s *Server) handleReplaceSplits(w http.ResponseWriter, r *http.Request) {
 
 	var otherTotal float64
 	carryoverIdx := -1
+	seenPots := make(map[int64]bool, len(body.Splits))
 	for i, sp := range body.Splits {
+		if seenPots[sp.PotID] {
+			Error(w, http.StatusBadRequest, "bad_request", "pot "+strconv.FormatInt(sp.PotID, 10)+" is listed more than once")
+			return
+		}
+		seenPots[sp.PotID] = true
 		pct, err := parseSplitPercentage(sp.Percentage)
 		if err != nil {
 			Error(w, http.StatusBadRequest, "bad_request", "invalid percentage for pot "+strconv.FormatInt(sp.PotID, 10)+": "+err.Error())
@@ -2544,7 +2569,7 @@ func (s *Server) handleReplaceSplits(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pot_splits (period_id,pot_id,percentage) VALUES ($1,$2,$3)`, periodID, sp.PotID, pct); err != nil {
-			dbError(w, "handleReplaceSplits", err)
+			mapDBError(w, "handleReplaceSplits", err)
 			return
 		}
 		stored = append(stored, map[string]any{"potId": sp.PotID, "percentage": pct})
