@@ -201,7 +201,7 @@ export default function CategoriesTab() {
             {rows.map(cat => (
               <MobileListRow
                 key={cat.id}
-                title={<>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}</>}
+                title={<>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}{cat.isSavingsDeposit && <Badge size="xs" color="teal" variant="light" ml="xs">{t('settings.savingsCategory')}</Badge>}{cat.isExternalSavings && <Badge size="xs" color="blue" variant="light" ml="xs">{t('settings.externalSavings')}</Badge>}</>}
                 subtitle={[cat.isItemized && t('settings.itemized'), cat.includeInTemplate && t('settings.template')].filter(Boolean).join(' · ')}
                 trailing={<MoneyText cents={cat.defaultAmountCents} size="sm" />}
                 chevron
@@ -339,7 +339,7 @@ export default function CategoriesTab() {
                     </Table.Td>
                   </>
                 : <>
-                    <Table.Td>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}</Table.Td>
+                    <Table.Td>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}{cat.isSavingsDeposit && <Badge size="xs" color="teal" variant="light" ml="xs">{t('settings.savingsCategory')}</Badge>}{cat.isExternalSavings && <Badge size="xs" color="blue" variant="light" ml="xs">{t('settings.externalSavings')}</Badge>}</Table.Td>
                     <Table.Td ta="right"><MoneyText cents={cat.defaultAmountCents} size="sm" /></Table.Td>
                     <Table.Td ta="center">{cat.isItemized ? '✓' : ''}</Table.Td>
                     <Table.Td ta="center">{cat.includeInTemplate ? '✓' : '—'}</Table.Td>

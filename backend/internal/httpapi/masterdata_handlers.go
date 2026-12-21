@@ -95,8 +95,10 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 		ParentID           *int64  `json:"parentId,omitempty"`
 		AutofillActual     bool    `json:"autofillActual"`
 		SavingsPotID       *int64  `json:"savingsPotId"`
+		IsSavingsDeposit   bool    `json:"isSavingsDeposit"`
+		IsExternalSavings  bool    `json:"isExternalSavings"`
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual,savings_pot_id FROM categories ORDER BY sort_order,id`)
+	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual,savings_pot_id,is_savings_deposit,is_external_savings FROM categories ORDER BY sort_order,id`)
 	if err != nil {
 		dbError(w, "listCategories", err)
 		return
@@ -106,7 +108,7 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var aa *time.Time
-		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual, &ro.SavingsPotID); err != nil {
+		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual, &ro.SavingsPotID, &ro.IsSavingsDeposit, &ro.IsExternalSavings); err != nil {
 			dbError(w, "listCategories.scan", err)
 			return
 		}

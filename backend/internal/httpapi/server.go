@@ -162,6 +162,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.With(requireAdmin).Put("/categories/order", s.handleReorderCategories)
 			r.With(requireAdmin).Put("/categories/{id}", s.handleUpdateCategory)
 			r.With(requireAdmin).Post("/categories/{id}/archive", s.handleArchiveCategory)
+			r.With(requireAdmin).Put("/savings-settings", s.handleUpdateSavingsSettings)
 			r.Get("/categories/{id}/transaction-descriptions", s.handleListCategoryTransactionDescriptions)
 			r.Get("/categories/{id}/description-presets", s.handleListCategoryDescriptionPresets)
 			r.With(requireAdmin).Post("/categories/{id}/description-presets", s.handleCreateCategoryDescriptionPreset)
@@ -195,6 +196,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Patch("/pot-entries/{id}", s.handleUpdatePotEntry)
 			r.Delete("/pot-entries/{id}", s.handleDeletePotEntry)
 			r.Post("/periods/{id}/savings-withdrawals", s.handleCreateSavingsWithdrawal)
+			r.Post("/periods/{id}/savings-deposits", s.handleCreateSavingsDeposit)
 
 			// Kids savings
 			r.Get("/kids/balances", s.handleGetKidBalances)

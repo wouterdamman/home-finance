@@ -25,6 +25,7 @@ import { localizeCarryoverLabel } from '../lib/carryoverLabel'
 import { getErrorMessage } from '../api/client'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
+import SavingsDeposits from '../components/month/SavingsDeposits'
 
 const MONTH_NL = ['','Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December']
 const MONTH_EN = ['','January','February','March','April','May','June','July','August','September','October','November','December']
@@ -158,7 +159,7 @@ export default function MonthOverview() {
   )
   if (!overview) return <Skeleton h={600} />
 
-  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents } = overview
+  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents, savingsDeposits, depositsTotalCents } = overview
   // The stored carryover label is Dutch; show it in the interface language.
   const incomes = overview.incomes.map(inc => (
     inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
@@ -207,6 +208,20 @@ export default function MonthOverview() {
   const defaultWdDate = dayjs().isSame(firstOfMonth, 'month') ? dayjs().format('YYYY-MM-DD') : firstOfMonth.format('YYYY-MM-DD')
   const withdrawalDate = wdDate ?? defaultWdDate
   const canAddWithdrawal = !!selectedWdSource && parseCents(wdAmount) > 0 && !!withdrawalDate
+
+  const savingsDepositsCard = (
+    <SavingsDeposits
+      periodId={periodId}
+      isClosed={isClosed}
+      isMobile={isMobile}
+      deposits={savingsDeposits ?? []}
+      totalCents={depositsTotalCents ?? 0}
+      targetData={withdrawalSourceData}
+      externalCategoryId={(categories ?? []).find(c => c.isExternalSavings && !c.archivedAt)?.id ?? null}
+      defaultDate={defaultWdDate}
+      cardStyle={cardStyle}
+    />
+  )
 
   const handleAddWithdrawal = () => {
     if (!selectedWdSource) return
@@ -595,6 +610,8 @@ export default function MonthOverview() {
             <MoneyText cents={expenseTotalCents} fw={700} />
           </Group>
         </Stack>
+
+        {savingsDepositsCard}
 
         <Stack gap="xs">
           <Text fw={600} size="sm">{t('month.savingsWithdrawals')}</Text>
@@ -1090,6 +1107,9 @@ export default function MonthOverview() {
         </Table>
         </Table.ScrollContainer>
       </Paper>
+
+      {/* Savings deposits */}
+      {savingsDepositsCard}
 
       {/* Savings withdrawals */}
       <Paper p="md" withBorder style={cardStyle}>

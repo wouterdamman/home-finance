@@ -111,6 +111,8 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 	}
 
 	// Copy itemized expense transactions (for categories marked itemized, autofill_actual, and include_in_template).
+	// Only rows with repeats=true copy: a one-off savings deposit is booked with
+	// repeats=false so it does not come back every month.
 	// Copies start expected, so they get no ledger rows. A copy keeps its source
 	// destination while that is still valid; otherwise it takes the category's
 	// default destination for its description.
@@ -123,7 +125,7 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 	srcRows, err := q.Query(ctx, `
 		SELECT t.category_id, t.amount_cents, t.description, t.dest_pot_id, t.dest_kid_id, t.dest_kid_owner
 		FROM transactions t
-		WHERE t.period_id=$1
+		WHERE t.period_id=$1 AND t.repeats
 		AND t.category_id IN (SELECT id FROM categories WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true)
 		ORDER BY t.id`, srcPeriodID)
 	if err != nil {
@@ -475,6 +477,15 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		dbError(w, "handleGetPeriodOverview withdrawal list", err)
 		return
 	}
+	savingsDeposits, err := bookedDeposits(ctx, s.pool, id)
+	if err != nil {
+		dbError(w, "handleGetPeriodOverview deposit list", err)
+		return
+	}
+	var depositsTotal int64
+	for _, sd := range savingsDeposits {
+		depositsTotal += sd.AmountCents
+	}
 	surplus := domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalsTotal)
 
 	type split struct {
@@ -528,6 +539,8 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		"expenseTotalCents":     expenseTotal,
 		"withdrawalsTotalCents": withdrawalsTotal,
 		"savingsWithdrawals":    savingsWithdrawals,
+		"depositsTotalCents":    depositsTotal,
+		"savingsDeposits":       savingsDeposits,
 		"surplusCents":          surplus,
 		"splits":                splits,
 		"splitPercentageTotal":  strconv.FormatFloat(splitPctTotal, 'f', 2, 64),
@@ -1574,32 +1587,12 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 		Error(w, refusal.status, refusal.code, refusal.msg)
 		return
 	}
-	if err := ledger.ValidateDestination(ctx, dbTx, body.Destination); err != nil {
+	id, view, err := insertTransaction(ctx, dbTx, periodID, body.CategoryID, body.AmountCents, body.Description, body.TxDate, status, true, body.Destination)
+	if err != nil {
 		if destinationRefusal(w, err) {
 			return
 		}
-		dbError(w, "handleCreateTransaction destination", err)
-		return
-	}
-	var potID, kidID *int64
-	var owner *string
-	if body.Destination != nil {
-		potID, kidID, owner = body.Destination.PotID, body.Destination.KidID, body.Destination.Owner
-	}
-	var id int64
-	if err := dbTx.QueryRow(ctx,
-		`INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date,status,dest_pot_id,dest_kid_id,dest_kid_owner) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-		periodID, body.CategoryID, body.AmountCents, body.Description, body.TxDate, status, potID, kidID, owner).Scan(&id); err != nil {
 		dbError(w, "handleCreateTransaction", err)
-		return
-	}
-	if _, err := ledger.SyncTransactionLedger(ctx, dbTx, id); err != nil {
-		dbError(w, "handleCreateTransaction sync", err)
-		return
-	}
-	view, err := ledger.LoadDestinationView(ctx, dbTx, body.Destination)
-	if err != nil {
-		dbError(w, "handleCreateTransaction view", err)
 		return
 	}
 	if err := dbTx.Commit(ctx); err != nil {
@@ -1608,6 +1601,34 @@ func (s *Server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 	}
 	s.auditLog(ctx, "transaction.create", "transaction", id, map[string]any{"periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status, "destination": body.Destination})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status, "destination": view})
+}
+
+// insertTransaction validates dest, inserts one expense transaction and books
+// its linked ledger row (ledger.SyncTransactionLedger), inside the caller's
+// transaction. A refused destination comes back as a *ledger.DestinationError.
+func insertTransaction(ctx context.Context, dbTx pgx.Tx, periodID, categoryID, amountCents int64, description string, txDate *string, status string, repeats bool, dest *ledger.Destination) (int64, *ledger.DestinationView, error) {
+	if err := ledger.ValidateDestination(ctx, dbTx, dest); err != nil {
+		return 0, nil, err
+	}
+	var potID, kidID *int64
+	var owner *string
+	if dest != nil {
+		potID, kidID, owner = dest.PotID, dest.KidID, dest.Owner
+	}
+	var id int64
+	if err := dbTx.QueryRow(ctx,
+		`INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date,status,dest_pot_id,dest_kid_id,dest_kid_owner,repeats) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+		periodID, categoryID, amountCents, description, txDate, status, potID, kidID, owner, repeats).Scan(&id); err != nil {
+		return 0, nil, fmt.Errorf("insert: %w", err)
+	}
+	if _, err := ledger.SyncTransactionLedger(ctx, dbTx, id); err != nil {
+		return 0, nil, fmt.Errorf("sync: %w", err)
+	}
+	view, err := ledger.LoadDestinationView(ctx, dbTx, dest)
+	if err != nil {
+		return 0, nil, fmt.Errorf("view: %w", err)
+	}
+	return id, view, nil
 }
 
 // sameDestinationColumns reports whether dest names the same pot, kid and owner

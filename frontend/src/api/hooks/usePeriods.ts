@@ -138,6 +138,32 @@ export function useCreateSavingsWithdrawal(periodId: number) {
   })
 }
 
+export type CreateSavingsDepositInput = (
+  | CreateSavingsWithdrawalInput
+  | ({ external: string } & SavingsWithdrawalCommon)
+) & {
+  status: 'expected' | 'paid'
+  repeats: boolean
+}
+
+export function useCreateSavingsDeposit(periodId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: CreateSavingsDepositInput) =>
+      api.post(`/api/periods/${periodId}/savings-deposits`, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['period', periodId] })
+      qc.invalidateQueries({ queryKey: ['periods'] })
+      qc.invalidateQueries({ queryKey: ['year-summary'] })
+      qc.invalidateQueries({ queryKey: ['transactions', periodId] })
+      // The first deposit may create the savings category.
+      qc.invalidateQueries({ queryKey: ['categories'] })
+      invalidatePeriodAggregates(qc)
+      invalidateSavingsLedgerQueries(qc)
+    },
+  })
+}
+
 export function useCreatePeriod() {
   const qc = useQueryClient()
   return useMutation({

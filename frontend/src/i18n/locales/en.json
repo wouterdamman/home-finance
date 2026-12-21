@@ -225,7 +225,16 @@
     "groupKids": "Kids",
     "noWithdrawals": "No withdrawals booked",
     "deleteWithdrawalConfirm": "Delete this withdrawal? It will no longer count toward this month’s surplus.",
-    "totalWithdrawals": "Total withdrawals"
+    "totalWithdrawals": "Total withdrawals",
+    "savingsDeposits": "Savings deposits",
+    "addDeposit": "Add deposit",
+    "depositTarget": "To",
+    "groupExternal": "External",
+    "noDeposits": "No deposits booked",
+    "totalDeposits": "Total deposits",
+    "depositRepeats": "Every month",
+    "depositRepeatsHint": "Comes back next month as expected",
+    "deleteDepositConfirm": "Delete this deposit? The amount is also taken out of the pot."
   },
   "tx": {
     "status": {
@@ -328,6 +337,8 @@
     "default": "Default",
     "itemized": "Itemized",
     "autofillActual": "Autofill actual amount",
+    "savingsCategory": "Savings category",
+    "externalSavings": "External savings",
     "autofillActualHint": "Pre-fills on a new month: with Itemized on, previous month's transactions are copied forward; otherwise the default amount is filled in",
     "manageSuggestions": "Manage description suggestions",
     "suggestions": "Suggestions",
@@ -427,7 +438,8 @@
     "presetTarget": "Destination",
     "paletteDesc_vivid": "Brand colours that follow the theme",
     "paletteDesc_pastel": "Softer shades of the same hues",
-    "paletteDesc_okabeIto": "Safe for colour-vision deficiency"
+    "paletteDesc_okabeIto": "Safe for colour-vision deficiency",
+    "savings": "Savings"
   },
   "theme": {
     "title": "Theme",
@@ -557,5 +569,25 @@
     "nextYearReady": "{{year}} and January {{year}} have been created.",
     "goToJanuary": "Go to January {{year}}",
     "totals": "Month totals"
+  },
+  "savingsSettings": {
+    "intro": "Choose where your deposits go. On the month page you then book them in one section, Savings deposits. A deposit counts as an expense of that month.",
+    "potsTitle": "Pots and kids",
+    "potsSubtitle": "Money that goes into a savings pot or a kid's account",
+    "savingsCategoryHint": "One of your existing categories. Only itemized top-level categories are listed. Rename it under Categories.",
+    "none": "None",
+    "destinations": "Where you can deposit to",
+    "kids": "Kids",
+    "destinationsHint": "This list comes from Pots and Kids savings. A new pot shows up here by itself.",
+    "externalSubtitle": "Money that goes to another provider, with no pot in the app",
+    "externalCategory": "External savings category",
+    "pickExternalFirst": "Pick a category first, then add institutions.",
+    "institutions": "Institutions",
+    "noInstitutions": "No institutions yet",
+    "newInstitution": "New institution",
+    "newInstitutionPlaceholder": "New institution, e.g. a broker",
+    "renameLabel": "Rename {{name}}",
+    "deleteLabel": "Delete {{name}}",
+    "renameHint": "Renaming applies to new deposits. Booked ones keep their old name."
   }
 }
