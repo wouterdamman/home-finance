@@ -32,13 +32,6 @@ type querier interface {
 }
 
 // nextPeriodOf returns the calendar month following (year, month).
-func previousPeriodOf(year, month int) (int, int) {
-	if month == 1 {
-		return year - 1, 12
-	}
-	return year, month - 1
-}
-
 func nextPeriodOf(year, month int) (int, int) {
 	if month >= 12 {
 		return year + 1, 1
@@ -621,48 +614,6 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-
-	var preYear, preMonth int
-	var preStatus string
-	if err := s.pool.QueryRow(ctx, `SELECT year, month, status FROM periods WHERE id=$1`, id).
-		Scan(&preYear, &preMonth, &preStatus); err != nil {
-		Error(w, http.StatusNotFound, "not_found", "period not found")
-		return
-	}
-	if locked, err := isYearLocked(ctx, s.pool, preYear); err != nil {
-		dbError(w, "handleClosePeriod", err)
-		return
-	} else if locked {
-		Error(w, http.StatusConflict, "year_locked", "year is locked")
-		return
-	}
-	nextYear, nextMonth := nextPeriodOf(preYear, preMonth)
-	var nextStatus string
-	if err := s.pool.QueryRow(ctx, `SELECT status FROM periods WHERE year=$1 AND month=$2`, nextYear, nextMonth).
-		Scan(&nextStatus); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-	if nextStatus == "closed" {
-		Error(w, http.StatusConflict, "next_period_closed", "cannot close: next period is already closed")
-		return
-	}
-	// Months close in order. Closing this one first would leave the month
-	// before it stuck open: its own close has to write a carryover into this
-	// month, which by then is closed.
-	prevYear, prevMonth := previousPeriodOf(preYear, preMonth)
-	var prevStatus string
-	if err := s.pool.QueryRow(ctx, `SELECT status FROM periods WHERE year=$1 AND month=$2`, prevYear, prevMonth).
-		Scan(&prevStatus); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-	if prevStatus == "open" {
-		Error(w, http.StatusConflict, "previous_period_open",
-			fmt.Sprintf("cannot close: %04d-%02d is still open; close that month first", prevYear, prevMonth))
-		return
-	}
-
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, "db_error", "could not start transaction")
@@ -670,177 +621,38 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 
-	var status string
-	var periodYear, periodMonth int
-	if err := tx.QueryRow(ctx, `SELECT status, year, month FROM periods WHERE id=$1 FOR UPDATE`, id).
-		Scan(&status, &periodYear, &periodMonth); err != nil {
-		Error(w, http.StatusNotFound, "not_found", "period not found")
-		return
-	}
-	if status == "closed" {
-		Error(w, http.StatusConflict, "period_already_closed", "already closed")
-		return
-	}
-	expected, err := ledger.ExpectedItems(ctx, tx, id)
-	if err != nil {
-		dbError(w, "handleClosePeriod expected items", err)
-		return
-	}
-	if len(expected) > 0 {
-		ErrorWithDetails(w, http.StatusConflict, "expected_transactions",
-			fmt.Sprintf("cannot close: %d expected transactions must be marked paid or deleted first", len(expected)),
-			map[string]any{"items": expected})
-		return
-	}
-	carryYear, carryMonth := nextPeriodOf(periodYear, periodMonth)
-
-	incomeTotal, expenseTotal, withdrawalsTotal, err := ledger.PeriodTotals(ctx, tx, id)
-	if err != nil {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-	surplus := domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalsTotal)
-
-	type splitRow struct {
-		PotID int64
-		Pct   float64
-		Kind  string
-	}
-	// archived_at IS NULL is the same filter handleGetPotBalances and the year
-	// summary use: allocating into an archived pot puts money somewhere no
-	// screen ever sums it. If that drops the total below 100% the close is
-	// refused by the split validation below instead of quietly paying out less.
-	spRows, err := tx.Query(ctx, `SELECT ps.pot_id, ps.percentage, p.kind FROM pot_splits ps JOIN pots p ON p.id=ps.pot_id WHERE ps.period_id=$1 AND p.archived_at IS NULL ORDER BY p.sort_order,p.id`, id)
-	if err != nil {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-	var rawSplits []splitRow
-	for spRows.Next() {
-		var sr splitRow
-		if err := spRows.Scan(&sr.PotID, &sr.Pct, &sr.Kind); err != nil {
-			spRows.Close()
-			dbError(w, "handleClosePeriod", err)
-			return
-		}
-		rawSplits = append(rawSplits, sr)
-	}
-	spRows.Close()
-	if err := spRows.Err(); err != nil {
-		dbError(w, "handleClosePeriod", err)
-		return
-	}
-
-	inputs := make([]domain.PotSplitInput, len(rawSplits))
-	hasCarryoverSplit := false
-	for i, sr := range rawSplits {
-		inputs[i] = domain.PotSplitInput{PotID: sr.PotID, Percentage: sr.Pct}
-		if sr.Kind == "carryover" {
-			hasCarryoverSplit = true
-		}
-	}
-
-	// domain.LargestRemainderSplit returns nothing for an empty or
-	// under-/over-100% split set, so without these guards the allocation loop
-	// below simply never runs: the period closes with 204 while the whole
-	// surplus disappears — no pot_ledger rows, no carryover income entry in
-	// the next month. The importer's close has always refused both (see
-	// importer.closePeriod); the HTTP close has to as well.
-	if len(rawSplits) == 0 {
-		if surplus != 0 {
-			Error(w, http.StatusConflict, "no_pot_splits",
-				"cannot close: this period has a surplus but no pot splits to allocate it to")
-			return
-		}
-	} else if err := domain.ValidateSplits(inputs); err != nil {
-		Error(w, http.StatusConflict, "split_percentage_not_100",
-			"cannot close: pot splits must total 100%")
-		return
-	}
-
-	// A December close writes its carryover into January of the *next* year,
-	// which locks independently of this one — a year can be locked while it
-	// still has no periods at all, and the check above only covered this
-	// period's own year.
-	if hasCarryoverSplit && carryYear != periodYear {
-		var nextYearLocked bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locked_years WHERE year=$1)`, carryYear).Scan(&nextYearLocked); err != nil {
-			dbError(w, "handleClosePeriod next year lock", err)
-			return
-		}
-		if nextYearLocked {
-			Error(w, http.StatusConflict, "year_locked", "cannot close: the next year is locked")
-			return
-		}
-	}
-
-	allocs := domain.LargestRemainderSplit(surplus, inputs)
-
-	today := time.Now().Format("2006-01-02")
-
-	for i, a := range allocs {
-		_, err = tx.Exec(ctx,
-			`INSERT INTO pot_ledger (pot_id,period_id,source_period_id,entry_type,amount_cents,description,entry_date)
-			 VALUES ($1,$2,$2,'allocation',$3,'Monthly allocation',$4)`,
-			a.PotID, id, a.AmountCents, today)
-		if err != nil {
-			dbError(w, "handleClosePeriod", err)
-			return
-		}
-		if rawSplits[i].Kind == "carryover" {
-			// The sidebar's year list reads the years registry, not the
-			// periods table — without this a December close creates a January
-			// period nobody can navigate to.
-			if carryYear != periodYear {
-				if _, err := tx.Exec(ctx, `INSERT INTO years (year) VALUES ($1) ON CONFLICT DO NOTHING`, carryYear); err != nil {
-					dbError(w, "handleClosePeriod years", err)
-					return
-				}
-			}
-			var nextPeriodID int64
-			if err := tx.QueryRow(ctx, `INSERT INTO periods (year,month) VALUES ($1,$2) ON CONFLICT (year,month) DO UPDATE SET year=EXCLUDED.year RETURNING id`, carryYear, carryMonth).Scan(&nextPeriodID); err != nil {
-				dbError(w, "handleClosePeriod", err)
-				return
-			}
-
-			// Template copy: only if next period has no budget_lines yet (idempotency)
+	// The close itself lives in ledger.ClosePeriod, shared with the importer.
+	// All this handler adds is the month template for the next period.
+	res, err := ledger.ClosePeriod(ctx, tx, id, ledger.CloseOptions{
+		EntryDate: time.Now().Format("2006-01-02"),
+		PrepareNextPeriod: func(ctx context.Context, q ledger.Querier, nextPeriodID int64, nextYear, nextMonth int) error {
+			// Only when the next period has no budget lines yet (idempotency).
 			var hasBudgetLines bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM budget_lines WHERE period_id=$1)`, nextPeriodID).Scan(&hasBudgetLines); err != nil {
-				dbError(w, "handleClosePeriod", err)
-				return
+			if err := q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM budget_lines WHERE period_id=$1)`, nextPeriodID).Scan(&hasBudgetLines); err != nil {
+				return err
 			}
-			if !hasBudgetLines {
-				if srcID, found := findTemplateSourcePeriod(ctx, tx, int64(carryYear), int64(carryMonth), nextPeriodID); found {
-					if err := s.copyPeriodTemplate(ctx, tx, nextPeriodID, srcID, carryYear, carryMonth); err != nil {
-						dbError(w, "handleClosePeriod", err)
-						return
-					}
-				}
+			if hasBudgetLines {
+				return nil
 			}
-
-			if _, err := tx.Exec(ctx, `INSERT INTO pot_ledger (pot_id,period_id,source_period_id,entry_type,amount_cents,description,entry_date) VALUES ($1,$2,$3,'carryover_out',$4,'Carryover out',$5)`,
-				a.PotID, nextPeriodID, id, -a.AmountCents, today); err != nil {
-				dbError(w, "handleClosePeriod", err)
-				return
+			srcID, found := findTemplateSourcePeriod(ctx, q, int64(nextYear), int64(nextMonth), nextPeriodID)
+			if !found {
+				return nil
 			}
-			months := []string{"", "Januari", "Februari", "Maart", "April", "Mei", "Juni", "Juli", "Augustus", "September", "Oktober", "November", "December"}
-			monthName := ""
-			if periodMonth >= 1 && periodMonth <= 12 {
-				monthName = months[periodMonth]
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO income_entries (period_id,source_id,label,amount_cents,entry_type,source_period_id,notes,sort_order) VALUES ($1,NULL,$2,$3,'carryover',$4,'',0)`,
-				nextPeriodID, "Doorlopen maand "+monthName, a.AmountCents, id); err != nil {
-				dbError(w, "handleClosePeriod", err)
-				return
-			}
+			return s.copyPeriodTemplate(ctx, q, nextPeriodID, srcID, nextYear, nextMonth)
+		},
+	})
+	if refusal, ok := ledger.AsCloseRefusal(err); ok {
+		switch refusal.Code {
+		case "not_found":
+			Error(w, http.StatusNotFound, refusal.Code, refusal.Message)
+		case "expected_transactions":
+			ErrorWithDetails(w, http.StatusConflict, refusal.Code, refusal.Message, map[string]any{"items": refusal.Expected})
+		default:
+			Error(w, http.StatusConflict, refusal.Code, refusal.Message)
 		}
-	}
-
-	if _, err := tx.Exec(ctx, `UPDATE budget_lines SET target_cents_at_close = COALESCE((SELECT default_amount_cents FROM categories WHERE id = budget_lines.category_id), 0) WHERE period_id = $1`, id); err != nil {
-		dbError(w, "handleClosePeriod", err)
 		return
 	}
-	if _, err := tx.Exec(ctx, `UPDATE periods SET status='closed', closed_at=now() WHERE id=$1`, id); err != nil {
+	if err != nil {
 		dbError(w, "handleClosePeriod", err)
 		return
 	}
@@ -848,7 +660,7 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 		dbError(w, "handleClosePeriod", err)
 		return
 	}
-	s.auditLog(ctx, "period.close", "period", id, map[string]any{"year": periodYear, "month": periodMonth, "surplusCents": surplus})
+	s.auditLog(ctx, "period.close", "period", id, map[string]any{"year": res.Year, "month": res.Month, "surplusCents": res.SurplusCents})
 	w.WriteHeader(http.StatusNoContent)
 }
 

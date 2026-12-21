@@ -114,13 +114,13 @@ See `README.md` for full stack details.
 - `POST /api/periods/{id}/reopen` fails with `409 next_period_closed` if the chronologically next period is still `closed` — reopening blocked. To reopen several closed periods at once (e.g. a multi-month data fix), reopen in **reverse** chronological order (latest month first) so each next-period check already passes; reclose afterward in forward chronological order.
 - Destructive period/year actions in prod (`DELETE /api/periods/{id}`, year lock/unlock, import wipe/reset) require a fresh step-up reauth (`GET /api/reauth-status` → `{"fresh":false}` blocks them with `401`) that only a real browser popup round-trip through Authentik can satisfy — a plain `fetch()` replay of the session cookie (e.g. from a scripted browser-automation session) cannot pass this, even though it carries a valid session. `DEV_FAKE_AUTH=true` bypasses it locally, which is why this only surfaces against a real deployed environment.
 
-- **Closing a period exists twice** — `handleClosePeriod` (HTTP) and `importer.closePeriod` — and
-  the two have drifted four separate times: split validation, the zero-splits guard, the
-  `target_cents_at_close` snapshot and the year-lock checks were each present in one and missing
-  from the other, every time with real consequences (a close that silently discarded the whole
-  surplus, a target that kept drifting after close). They are in sync as of 2026-12-05, and now share `ledger.PeriodTotals` (income, expenses, booked withdrawals) and `ledger.ExpectedItems` (a period with expected line items cannot close). Change
-  one, change the other — or extract the shared implementation, which is the one refactor here
-  with a named, recurring cost.
+- **Closing a period lives in one place**: `ledger.ClosePeriod` (`backend/internal/ledger/close.go`).
+  `handleClosePeriod` and `importer.closePeriod` are thin callers. Until 2026-12-21 they were two
+  hand-kept copies that drifted five times (split validation, the zero-splits guard, the
+  `target_cents_at_close` snapshot, the year-lock checks, the archived-pot filter and split order),
+  each time with real consequences. A new guard or step goes into `ledger.ClosePeriod`; the callers
+  differ only through `ledger.CloseOptions` (entry date, the month template for the next period, and
+  the importer leaving a month without splits open instead of refusing it).
 
 - The trends endpoints use **synthetic id 0** for the rows that have no entity of their own:
   carryover income entries (`source_id IS NULL`) in `/api/trends/income-sources`, and label-only

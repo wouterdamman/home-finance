@@ -875,150 +875,34 @@ func storeSplits(ctx context.Context, dbTx dbtx, periodID int64, monthNum int, p
 	return nil
 }
 
-// closePeriod mirrors handleClosePeriod: same guards, same allocation formula.
-// Totals come from ledger.PeriodTotals, shared with handleClosePeriod — keep
-// the two on that helper rather than re-deriving the income/expense SQL here.
-// Returns whether the period is closed once it's done — a period that was
-// already closed is left exactly as it is.
+// closePeriod closes an imported month through ledger.ClosePeriod, the same
+// code the API's close runs. Two things differ: the ledger rows are dated the
+// last day of the month instead of today, and a month without pot splits is
+// left open instead of refused. Returns whether the period is closed once it's
+// done; a period that was already closed is left exactly as it is.
 func closePeriod(ctx context.Context, dbTx dbtx, periodID int64, year, month int) (bool, error) {
-	var status string
-	if err := dbTx.QueryRow(ctx, `SELECT status FROM periods WHERE id=$1 FOR UPDATE`, periodID).Scan(&status); err != nil {
-		return false, fmt.Errorf("month %d: read period status: %w", month, err)
-	}
-	if status == "closed" {
-		// pot_ledger has no uniqueness, so re-running an import with
-		// --close-through would otherwise write a second allocation and a
-		// second carryover for every pot and double the balances.
-		slog.Info("period already closed, skipping close", "period_id", periodID, "month", month)
-		return true, nil
-	}
-	expected, err := ledger.ExpectedItems(ctx, dbTx, periodID)
-	if err != nil {
-		return false, fmt.Errorf("month %d: read expected transactions: %w", month, err)
-	}
-	if len(expected) > 0 {
-		return false, &ValidationError{Month: month,
-			Message: fmt.Sprintf("cannot close: %d expected transactions", len(expected))}
-	}
-
-	nextMonth, nextYear := month+1, year
-	if nextMonth > 12 {
-		nextMonth, nextYear = 1, year+1
-	}
-	var nextStatus string
-	if err := dbTx.QueryRow(ctx, `SELECT status FROM periods WHERE year=$1 AND month=$2`, nextYear, nextMonth).
-		Scan(&nextStatus); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, fmt.Errorf("month %d: read next period status: %w", month, err)
-	}
-	if nextStatus == "closed" {
-		return false, &ValidationError{Month: month,
-			Message: "cannot close: the next period is already closed"}
-	}
-
-	type splitRow struct {
-		PotID int64
-		Pct   float64
-		Kind  string
-	}
-	rows, err := dbTx.Query(ctx,
-		`SELECT ps.pot_id, ps.percentage, p.kind
-		 FROM pot_splits ps JOIN pots p ON p.id=ps.pot_id
-		 WHERE ps.period_id=$1`, periodID)
-	if err != nil {
-		return false, err
-	}
-	var rawSplits []splitRow
-	for rows.Next() {
-		var sr splitRow
-		if err := rows.Scan(&sr.PotID, &sr.Pct, &sr.Kind); err != nil {
-			rows.Close()
-			return false, err
-		}
-		rawSplits = append(rawSplits, sr)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-
-	if len(rawSplits) == 0 {
-		slog.Info("no splits, skipping close", "period_id", periodID)
-		return false, nil
-	}
-
-	inputs := make([]domain.PotSplitInput, len(rawSplits))
-	for i, sr := range rawSplits {
-		inputs[i] = domain.PotSplitInput{PotID: sr.PotID, Percentage: sr.Pct}
-	}
-	if err := domain.ValidateSplits(inputs); err != nil {
-		return false, &ValidationError{Month: month,
-			Message: fmt.Sprintf("cannot close: pot splits must total 100%% (%v)", err)}
-	}
-
-	incTotal, expTotal, wdTotal, err := ledger.PeriodTotals(ctx, dbTx, periodID)
-	if err != nil {
-		return false, err
-	}
-	surplus := domain.ComputeSurplus(incTotal, expTotal, wdTotal)
-
-	allocs := domain.LargestRemainderSplit(surplus, inputs)
 	lastDay := time.Date(year, time.Month(month+1), 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
-
-	for i, a := range allocs {
-		if _, err := dbTx.Exec(ctx,
-			`INSERT INTO pot_ledger (pot_id, period_id, source_period_id, entry_type, amount_cents, description, entry_date)
-			 VALUES ($1, $2, $2, 'allocation', $3, 'Maandelijkse allocatie', $4)`,
-			a.PotID, periodID, a.AmountCents, lastDay); err != nil {
-			return false, err
+	res, err := ledger.ClosePeriod(ctx, dbTx, periodID, ledger.CloseOptions{
+		EntryDate:              lastDay,
+		LeaveOpenWithoutSplits: true,
+	})
+	if refusal, ok := ledger.AsCloseRefusal(err); ok {
+		if refusal.Code == "period_already_closed" {
+			// pot_ledger has no uniqueness, so re-running an import with
+			// --close-through would otherwise write a second allocation and a
+			// second carryover for every pot and double the balances.
+			slog.Info("period already closed, skipping close", "period_id", periodID, "month", month)
+			return true, nil
 		}
-
-		if rawSplits[i].Kind == "carryover" {
-			if _, err := dbTx.Exec(ctx, `INSERT INTO years (year) VALUES ($1) ON CONFLICT DO NOTHING`, nextYear); err != nil {
-				return false, err
-			}
-			var nextPeriodID int64
-			if err := dbTx.QueryRow(ctx,
-				`INSERT INTO periods (year, month) VALUES ($1, $2)
-				 ON CONFLICT (year, month) DO UPDATE SET year=EXCLUDED.year
-				 RETURNING id`,
-				nextYear, nextMonth).Scan(&nextPeriodID); err != nil {
-				return false, err
-			}
-
-			if _, err := dbTx.Exec(ctx,
-				`INSERT INTO pot_ledger (pot_id, period_id, source_period_id, entry_type, amount_cents, description, entry_date)
-				 VALUES ($1, $2, $3, 'carryover_out', $4, 'Doorlopen', $5)`,
-				a.PotID, nextPeriodID, periodID, -a.AmountCents, lastDay); err != nil {
-				return false, err
-			}
-
-			monthNames := []string{"", "Januari", "Februari", "Maart", "April", "Mei", "Juni",
-				"Juli", "Augustus", "September", "Oktober", "November", "December"}
-			label := "Doorlopen maand " + monthNames[month]
-			if _, err := dbTx.Exec(ctx,
-				`INSERT INTO income_entries (period_id, source_id, label, amount_cents, entry_type, source_period_id, notes, sort_order)
-				 VALUES ($1, NULL, $2, $3, 'carryover', $4, '', 0)`,
-				nextPeriodID, label, a.AmountCents, periodID); err != nil {
-				return false, err
-			}
-		}
+		return false, &ValidationError{Month: month, Message: refusal.Message}
 	}
-
-	// Freeze each line's target, exactly as handleClosePeriod does. Without
-	// this the snapshot stays NULL and handleGetPeriodOverview falls back to
-	// the category's live default_amount_cents, so a period closed by the
-	// importer showed a target that drifted every time the category default
-	// was edited afterwards.
-	if _, err := dbTx.Exec(ctx,
-		`UPDATE budget_lines
-		 SET target_cents_at_close = COALESCE((SELECT default_amount_cents FROM categories WHERE id = budget_lines.category_id), 0)
-		 WHERE period_id = $1`, periodID); err != nil {
-		return false, err
+	if err != nil {
+		return false, fmt.Errorf("month %d: close: %w", month, err)
 	}
-	if _, err := dbTx.Exec(ctx, `UPDATE periods SET status='closed', closed_at=now() WHERE id=$1`, periodID); err != nil {
-		return false, err
+	if !res.Closed {
+		slog.Info("no splits, skipping close", "period_id", periodID)
 	}
-	return true, nil
+	return res.Closed, nil
 }
 
 // wipe deletes every period for the year — pot_ledger, pot_splits,
