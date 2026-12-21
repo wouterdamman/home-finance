@@ -72,6 +72,9 @@ GET  /api/trends/descriptions?categoryId=&sourceId=&limit=  (limit default 20, m
 
 GET  /api/export/years/:year?months=1,2,3&lang=en   (whole year if months omitted;
                                  lang=nl for Dutch labels, anything else or omitted = English)      (admin)
+GET  /api/backup               (every app table as one JSON file, as stored)             (admin, reauth)
+POST /api/restore              (multipart: file, replace=true; replaces ALL app data,
+                                verified against the backup's own summary before commit)  (admin, reauth)
 POST /api/import/xlsx          (multipart: file, year, wipe, resetMaster, closeThrough)  (admin)
                                 (a workbook exported by this app;
                                  wipe/resetMaster need a fresh reauth and are audit-logged)

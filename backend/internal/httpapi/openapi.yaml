@@ -58,6 +58,8 @@ tags:
     description: Spreadsheet import.
   - name: Export
     description: Spreadsheet export.
+  - name: Backup
+    description: Complete backup and restore of all app data.
   - name: Trends
     description: Cross-year/cross-period analytics for the /trends dashboard.
   - name: Integrations
@@ -3649,6 +3651,88 @@ paths:
         "500":
           $ref: "#/components/responses/ServerError"
 
+  /api/backup:
+    get:
+      operationId: downloadBackup
+      tags: [Backup]
+      summary: Downloads every app table as one JSON document, rows exactly as stored. Users, sessions, integration tokens, dashboards and the audit log are not included. Admin only, and needs a fresh re-authentication.
+      responses:
+        "200":
+          description: The backup, sent as a file download.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backup"
+        "401":
+          description: "`reauth_required`: confirm your identity first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/restore:
+    post:
+      operationId: restoreBackup
+      tags: [Backup]
+      summary: Replaces ALL app data with an uploaded backup, in one transaction. What was written is compared with the backup's own summary before committing. Admin only, and needs a fresh re-authentication.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, replace]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: A file from GET /api/backup.
+                replace:
+                  type: string
+                  enum: ["true"]
+                  description: Confirms that all current data is replaced. There is no partial restore.
+      responses:
+        "200":
+          description: Restored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                      format: int64
+                    description: Rows written per table.
+                  backupCreatedAt:
+                    type: string
+                    format: date-time
+        "400":
+          description: "`confirm_replace`: replace=true is missing. `restore_invalid`: not a backup, made by a newer version, or its rows do not add up to its summary; nothing was changed. `bad_request`: missing or oversized file."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "`reauth_required`: confirm your identity first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          description: "`restore_error`: the restore failed and was rolled back."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /api/import/xlsx:
     post:
       operationId: importXLSX
@@ -3790,6 +3874,32 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    Backup:
+      type: object
+      properties:
+        format:
+          type: string
+          enum: [home-finance-backup]
+        version:
+          type: integer
+        schemaVersion:
+          type: integer
+          format: int64
+          description: Newest database migration applied when the backup was made.
+        createdAt:
+          type: string
+          format: date-time
+        summary:
+          type: object
+          description: Row counts per table and the balance of every pot and kid sub-account, used to verify a restore.
+        tables:
+          type: object
+          description: Each table's rows as an array of objects keyed by column name.
+          additionalProperties:
+            type: array
+            items:
+              type: object
+
     IntegrationKidList:
       type: object
       properties:

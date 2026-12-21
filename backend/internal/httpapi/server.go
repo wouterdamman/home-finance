@@ -221,6 +221,10 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			// Export
 			r.With(requireAdmin).Get("/export/years/{year}", s.handleExportYear)
 
+			// Backup and restore: every app table, as stored
+			r.With(requireAdmin).Get("/backup", s.handleBackup)
+			r.With(requireAdmin).Post("/restore", s.handleRestore)
+
 			// Import
 			r.With(requireAdmin).Post("/import/xlsx", s.handleImportXLSX)
 		})
