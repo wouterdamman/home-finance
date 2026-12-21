@@ -65,6 +65,7 @@ export default function CategoriesTab() {
   const [editTemplate, setEditTemplate] = useState(true)
   const [editParentId, setEditParentId] = useState<string | null>(null)
   const [editAutofill, setEditAutofill] = useState(false)
+  const [editSavingsDeposit, setEditSavingsDeposit] = useState(false)
   const [editSavingsPotId, setEditSavingsPotId] = useState<string | null>(null)
   const [newSavingsPotId, setNewSavingsPotId] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
@@ -105,7 +106,7 @@ export default function CategoriesTab() {
     return m
   }, [data])
 
-  const startEdit = (cat: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number; autofillActual?: boolean; savingsPotId?: number | null }) => {
+  const startEdit = (cat: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number; autofillActual?: boolean; savingsPotId?: number | null; isSavingsDeposit?: boolean }) => {
     setEditing(cat.id)
     setEditName(cat.name)
     setEditAmount(cat.defaultAmountCents / 100)
@@ -113,8 +114,27 @@ export default function CategoriesTab() {
     setEditTemplate(cat.includeInTemplate)
     setEditParentId(cat.parentId ? String(cat.parentId) : null)
     setEditAutofill(cat.autofillActual ?? false)
+    setEditSavingsDeposit(cat.isSavingsDeposit ?? false)
     setEditSavingsPotId(cat.savingsPotId != null ? String(cat.savingsPotId) : null)
   }
+
+  // The month page's savings section books into this category, so it must sum
+  // its transactions (itemized) and carry its own budget line (no parent).
+  const canBeSavingsCategory = editItemized && !editParentId
+  const savingsDepositSwitch = (size?: 'xs') => (
+    <Tooltip label={t('settings.savingsCategoryHint')} multiline w={260}>
+      <Switch
+        size={size}
+        label={t('settings.savingsCategory')}
+        checked={canBeSavingsCategory && editSavingsDeposit}
+        disabled={!canBeSavingsCategory}
+        onChange={e => setEditSavingsDeposit(e.target.checked)}
+      />
+    </Tooltip>
+  )
+  const savingsBadge = (cat: { isSavingsDeposit?: boolean }) => cat.isSavingsDeposit && (
+    <Badge size="xs" color="teal" variant="light" ml="xs">{t('settings.savingsCategory')}</Badge>
+  )
 
   const saveEdit = () => {
     if (!editing || !editName.trim()) return
@@ -122,6 +142,7 @@ export default function CategoriesTab() {
       id: editing, name: editName.trim(), defaultAmountCents: amountToCents(editAmount), isItemized: editItemized,
       includeInTemplate: editTemplate, parentId: editParentId ? Number(editParentId) : null, autofillActual: editAutofill,
       savingsPotId: editItemized && editSavingsPotId ? Number(editSavingsPotId) : null,
+      isSavingsDeposit: canBeSavingsCategory && editSavingsDeposit,
     }, {
       onSuccess: () => setEditing(null)
     })
@@ -201,7 +222,7 @@ export default function CategoriesTab() {
             {rows.map(cat => (
               <MobileListRow
                 key={cat.id}
-                title={<>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}</>}
+                title={<>{cat.parentId && '↳ '}{cat.name}{savingsBadge(cat)} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}</>}
                 subtitle={[cat.isItemized && t('settings.itemized'), cat.includeInTemplate && t('settings.template')].filter(Boolean).join(' · ')}
                 trailing={<MoneyText cents={cat.defaultAmountCents} size="sm" />}
                 chevron
@@ -219,6 +240,7 @@ export default function CategoriesTab() {
               <Switch label={t('settings.itemized')} checked={editItemized} onChange={e => setEditItemized(e.target.checked)} />
               <Switch label={t('settings.template')} checked={editTemplate} onChange={e => setEditTemplate(e.target.checked)} />
               <Switch label={t('settings.autofillActual')} checked={editAutofill} onChange={e => setEditAutofill(e.target.checked)} />
+              {savingsDepositSwitch()}
               <Group justify="space-between">
                 <Text size="sm">{t('settings.suggestions')}</Text>
                 <CategoryPresetsButton categoryId={editingCat.id} />
@@ -321,6 +343,7 @@ export default function CategoriesTab() {
                           value={editSavingsPotId}
                           onChange={setEditSavingsPotId}
                         />
+                        {savingsDepositSwitch('xs')}
                       </Stack>
                     </Table.Td>
                     <Table.Td><Group justify="flex-end"><NumberInput size="xs" value={editAmount} onChange={setEditAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls w={120} /></Group></Table.Td>
@@ -339,7 +362,7 @@ export default function CategoriesTab() {
                     </Table.Td>
                   </>
                 : <>
-                    <Table.Td>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}</Table.Td>
+                    <Table.Td>{cat.parentId && '↳ '}{cat.name}{savingsBadge(cat)} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}</Table.Td>
                     <Table.Td ta="right"><MoneyText cents={cat.defaultAmountCents} size="sm" /></Table.Td>
                     <Table.Td ta="center">{cat.isItemized ? '✓' : ''}</Table.Td>
                     <Table.Td ta="center">{cat.includeInTemplate ? '✓' : '—'}</Table.Td>

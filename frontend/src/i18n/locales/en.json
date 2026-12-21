@@ -225,7 +225,15 @@
     "groupKids": "Kids",
     "noWithdrawals": "No withdrawals booked",
     "deleteWithdrawalConfirm": "Delete this withdrawal? It will no longer count toward this month’s surplus.",
-    "totalWithdrawals": "Total withdrawals"
+    "totalWithdrawals": "Total withdrawals",
+    "savingsDeposits": "Savings deposits",
+    "addDeposit": "Add deposit",
+    "depositTarget": "To",
+    "noDeposits": "No deposits booked",
+    "totalDeposits": "Total deposits",
+    "depositRepeats": "Every month",
+    "depositRepeatsHint": "Comes back next month as expected",
+    "deleteDepositConfirm": "Delete this deposit? The amount is also taken out of the pot."
   },
   "tx": {
     "status": {
@@ -328,6 +336,8 @@
     "default": "Default",
     "itemized": "Itemized",
     "autofillActual": "Autofill actual amount",
+    "savingsCategory": "Savings category",
+    "savingsCategoryHint": "Savings deposits on the month page are booked into this category. There is only one; turning it on clears it elsewhere. Must be itemized and not a subcategory.",
     "autofillActualHint": "Pre-fills on a new month: with Itemized on, previous month's transactions are copied forward; otherwise the default amount is filled in",
     "manageSuggestions": "Manage description suggestions",
     "suggestions": "Suggestions",

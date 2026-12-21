@@ -37,6 +37,13 @@ export interface SavingsWithdrawal {
   entryDate: string
 }
 
+// A deposit in the month page's savings section: a transaction in the savings
+// category with a pot or kid destination. id is the transaction id.
+export interface SavingsDeposit extends SavingsWithdrawal {
+  status: 'expected' | 'paid'
+  repeats: boolean
+}
+
 export interface IncomeEntry {
   id: number
   periodId?: number
@@ -133,6 +140,8 @@ export interface MonthOverview {
   expenseTotalCents: number
   withdrawalsTotalCents: number
   savingsWithdrawals: SavingsWithdrawal[]
+  depositsTotalCents: number
+  savingsDeposits: SavingsDeposit[]
   surplusCents: number
   splits: PotSplit[]
   splitPercentageTotal: string

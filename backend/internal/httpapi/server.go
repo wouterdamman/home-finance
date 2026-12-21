@@ -195,6 +195,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Patch("/pot-entries/{id}", s.handleUpdatePotEntry)
 			r.Delete("/pot-entries/{id}", s.handleDeletePotEntry)
 			r.Post("/periods/{id}/savings-withdrawals", s.handleCreateSavingsWithdrawal)
+			r.Post("/periods/{id}/savings-deposits", s.handleCreateSavingsDeposit)
 
 			// Kids savings
 			r.Get("/kids/balances", s.handleGetKidBalances)
