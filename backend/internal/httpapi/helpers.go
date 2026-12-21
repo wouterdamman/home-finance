@@ -103,7 +103,7 @@ func (s *Server) upsertUserCtx(ctx context.Context, sub, email, name string) (in
 		if strings.EqualFold(e, email) {
 			var adminExists bool
 			if err := s.pool.QueryRow(ctx,
-				`SELECT EXISTS(SELECT 1 FROM users WHERE role='admin')`).Scan(&adminExists); err != nil {
+				`SELECT EXISTS(SELECT 1 FROM users WHERE role='admin' AND deactivated_at IS NULL)`).Scan(&adminExists); err != nil {
 				return 0, err
 			}
 			if !adminExists {

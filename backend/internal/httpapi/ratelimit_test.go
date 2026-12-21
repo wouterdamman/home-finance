@@ -41,7 +41,7 @@ func TestAuthFlowLimiterKeyedOnUserNotSpoofableAddr(t *testing.T) {
 	rl := newAuthFlowLimiter()
 	// devFakeAuth=true puts a fixed user id in the request context, which is
 	// what a real session does on this route (it sits behind requireAuth).
-	h := auth.Require(nil, true)(rl.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := auth.Require(nil, nil, true)(rl.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})))
 

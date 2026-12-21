@@ -2,9 +2,12 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -12,7 +15,11 @@ type ctxKey string
 
 const ctxUserID ctxKey = "userID"
 
-func Require(sm *scs.SessionManager, devFakeAuth bool) func(http.Handler) http.Handler {
+// Require lets a request through when its session belongs to an active user.
+// The user row is looked up on every request, like RequireAdmin does for the
+// role, so deactivating someone ends every session they have open at once:
+// there is no need to find and delete their session rows.
+func Require(sm *scs.SessionManager, pool *pgxpool.Pool, devFakeAuth bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if devFakeAuth {
@@ -22,6 +29,19 @@ func Require(sm *scs.SessionManager, devFakeAuth bool) func(http.Handler) http.H
 			}
 			uid, ok := sm.Get(r.Context(), sessionUserKey).(int64)
 			if !ok || uid == 0 {
+				http.Error(w, `{"error":{"code":"unauthorized","message":"unauthorized"}}`, http.StatusUnauthorized)
+				return
+			}
+			var active bool
+			err := pool.QueryRow(r.Context(), `SELECT deactivated_at IS NULL FROM users WHERE id=$1`, uid).Scan(&active)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				// A failed lookup is not "signed out": answering 401 would send
+				// a signed-in user to the login page during a database blip.
+				slog.Error("auth: user lookup", "err", err)
+				http.Error(w, `{"error":{"code":"server_error","message":"internal error"}}`, http.StatusInternalServerError)
+				return
+			}
+			if !active {
 				http.Error(w, `{"error":{"code":"unauthorized","message":"unauthorized"}}`, http.StatusUnauthorized)
 				return
 			}

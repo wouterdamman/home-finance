@@ -67,7 +67,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 	r.Get("/auth/callback", s.handleAuthCallback)
 	r.With(auth.RequireCSRF).Post("/auth/logout", s.handleAuthLogout)
 
-	requireAuth := auth.Require(sm, cfg.DevFakeAuth)
+	requireAuth := auth.Require(sm, pool, cfg.DevFakeAuth)
 	requireAdmin := auth.RequireAdmin(pool)
 
 	r.With(requireAuth, authFlowLimiter.middleware).Get("/auth/reauth", s.handleAuthReauth)
@@ -87,6 +87,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 		r.With(requireAuth, requireAdmin).Get("/openapi.yaml", s.handleOpenAPISpec)
 		r.With(requireAuth, requireAdmin).Get("/users", s.handleListUsers)
 		r.With(requireAuth, requireAdmin).Patch("/users/{id}/role", s.handleUpdateUserRole)
+		r.With(requireAuth, requireAdmin).Patch("/users/{id}/active", s.handleSetUserActive)
 
 		// Read-only bearer-token API for integrations (Home Assistant etc.).
 		// Authenticates by token only, so it never touches the session.
