@@ -23,7 +23,8 @@ async function handleResponse<T>(res: Response): Promise<T> {
       // handle it (see useReauth), don't bounce to the full login page.
       throw Object.assign(new Error(body?.error?.message ?? 'reauth required'), { status: 401, body })
     }
-    window.location.href = `/auth/login?return_to=${encodeURIComponent(window.location.pathname)}`
+    // Keep the query string: it carries page state such as the open category tab.
+    window.location.href = `/auth/login?return_to=${encodeURIComponent(window.location.pathname + window.location.search)}`
     throw Object.assign(new Error('unauthorized'), { status: 401 })
   }
   if (!res.ok) {
