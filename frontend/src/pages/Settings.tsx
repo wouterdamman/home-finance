@@ -2,7 +2,7 @@ import { Title, Tabs, Button, Group, Stack, ActionIcon, Divider } from '@mantine
 import { useMediaQuery } from '@mantine/hooks'
 import { useSearchParams } from 'react-router-dom'
 import {
-  IconTags, IconCoin, IconPigMoney, IconCalendar, IconChevronLeft, IconPalette,
+  IconTags, IconCoin, IconPigMoney, IconMoodKid, IconCalendar, IconChevronLeft, IconPalette,
   IconFileSpreadsheet, IconUsers, IconUserCircle, IconApi, IconHistory, IconPlugConnected, IconBuildingBank,
 } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
@@ -11,6 +11,7 @@ import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import CategoriesTab from '../components/settings/CategoriesTab'
 import SourcesTab from '../components/settings/SourcesTab'
 import PotsTab from '../components/settings/PotsTab'
+import KidsTab from '../components/settings/KidsTab'
 import SavingsTab from '../components/settings/SavingsTab'
 import YearsTab from '../components/settings/YearsTab'
 import ExportImportTab from '../components/settings/ExportImportTab'
@@ -20,7 +21,7 @@ import AuditLogTab from '../components/settings/AuditLogTab'
 import IntegrationsTab from '../components/settings/IntegrationsTab'
 import PreferencesTab from '../components/settings/PreferencesTab'
 
-type SettingsSection = 'categories' | 'sources' | 'pots' | 'savings' | 'years' | 'exportImport' | 'users' | 'auditLog' | 'integrations' | 'apiDocs' | 'profile' | 'preferences'
+type SettingsSection = 'categories' | 'sources' | 'pots' | 'kids' | 'savings' | 'years' | 'exportImport' | 'users' | 'auditLog' | 'integrations' | 'apiDocs' | 'profile' | 'preferences'
 
 interface SettingsMenuItem {
   key: SettingsSection
@@ -46,6 +47,7 @@ export default function Settings() {
     { key: 'categories', label: t('settings.categories'), icon: IconTags, content: <CategoriesTab />, adminOnly: true },
     { key: 'sources', label: t('settings.incomeSources'), icon: IconCoin, content: <SourcesTab />, adminOnly: true },
     { key: 'pots', label: t('settings.pots'), icon: IconPigMoney, content: <PotsTab />, adminOnly: true },
+    { key: 'kids', label: t('settings.kids'), icon: IconMoodKid, content: <KidsTab />, adminOnly: true },
     { key: 'savings', label: t('settings.savings'), icon: IconBuildingBank, content: <SavingsTab />, adminOnly: true },
     { key: 'years', label: t('settings.years'), icon: IconCalendar, content: <YearsTab />, adminOnly: true },
     { key: 'exportImport', label: t('settings.exportImport'), icon: IconFileSpreadsheet, content: <ExportImportTab />, adminOnly: true },

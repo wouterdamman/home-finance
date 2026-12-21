@@ -270,6 +270,44 @@ export function useKids() {
   })
 }
 
+// Every kid, archived ones too: only the settings tab manages those. Shares
+// the ['kids'] prefix so the same invalidation refreshes both lists.
+export function useAllKids() {
+  return useQuery<Kid[]>({
+    queryKey: ['kids', 'all'],
+    queryFn: () => api.get<Kid[]>('/api/kids?includeArchived=true'),
+  })
+}
+
+function invalidateKids(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['kids'] })
+  qc.invalidateQueries({ queryKey: ['kid-balances'] })
+}
+
+export function useCreateKid() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; sortOrder: number }) => api.post('/api/kids', body),
+    onSuccess: () => { invalidateKids(qc); showSaved() },
+  })
+}
+
+export function useUpdateKid() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; name: string; sortOrder: number }) => api.put(`/api/kids/${id}`, body),
+    onSuccess: () => { invalidateKids(qc); showSaved() },
+  })
+}
+
+export function useArchiveKid() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.post(`/api/kids/${id}/archive`),
+    onSuccess: () => { invalidateKids(qc); showSaved() },
+  })
+}
+
 export function useKidBalances() {
   return useQuery<KidBalance[]>({
     queryKey: ['kid-balances'],
