@@ -197,7 +197,34 @@ func parseExportSheet(sheet string, rows [][]string) exportSheetContent {
 		a := col(row, 0)
 		al := strings.ToLower(a)
 
+		// A section word is a heading only when it stands alone in its row, and
+		// a totals word ends a section only when the row has no Type cell.
+		// Without that, a category named "Transactions" or "Surplus" (which has
+		// an amount and a Type next to it) ended the expenses section and every
+		// line after it was silently dropped.
+		restEmpty := true
+		for _, cellValue := range row[min(1, len(row)):] {
+			if strings.TrimSpace(cellValue) != "" {
+				restEmpty = false
+				break
+			}
+		}
+		keyword := al
 		switch al {
+		case "inkomsten", "income", "inkomsten transacties", "income transactions",
+			"uitgaven", "expenses", "transacties", "transactions",
+			"opnames spaargeld", "savings withdrawals":
+			if !restEmpty {
+				keyword = ""
+			}
+		case "totaal inkomsten", "total income", "totaal uitgaven", "total expenses",
+			"totaal opnames", "total withdrawals", "surplus":
+			if mode == modeExpense && col(row, 2) != "" {
+				keyword = ""
+			}
+		}
+
+		switch keyword {
 		case "inkomsten", "income":
 			mode, expectHeader = modeIncome, true
 			continue

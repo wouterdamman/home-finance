@@ -501,3 +501,50 @@ func TestDetectAndParseRejectsUnknownWorkbook(t *testing.T) {
 		t.Fatal("want an error for a workbook with no recognizable sheet names")
 	}
 }
+
+// A category can be named like one of the words the export uses for its own
+// section headings and totals. Such a line has an amount and a Type next to
+// it; it used to end the expenses section and drop every line after it.
+func TestParseExportSheetKeepsCategoriesNamedLikeSectionWords(t *testing.T) {
+	rows := []exportRow{
+		{"July 2026"},
+		{},
+		{"Income"},
+		{"Source", "Amount"},
+		{"Salary", 2500.0},
+		{"Total income", 2500.0},
+		{},
+		{"Expenses"},
+		{"Category", "Amount", "Type"},
+		{"Transactions", 10.0, "Fixed"},
+		{"Surplus", 20.0, "Fixed"},
+		{"Income", 30.0, "Fixed"},
+		{"Total expenses", 40.0, "Fixed"},
+		{"Rent", 1000.0, "Fixed"},
+		{"Total expenses", 1100.0},
+		{},
+		{"Surplus", 1400.0},
+	}
+	sheets, _, err := DetectAndParse(writeSheet(t, "2026-07", rows))
+	if err != nil {
+		t.Fatalf("DetectAndParse: %v", err)
+	}
+	var lines []BudgetLineRow
+	var incomes []IncomeRow
+	for _, sd := range sheets {
+		lines = append(lines, sd.Lines...)
+		incomes = append(incomes, sd.Incomes...)
+	}
+	want := []string{"Transactions", "Surplus", "Income", "Total expenses", "Rent"}
+	if len(lines) != len(want) {
+		t.Fatalf("budget lines: want %d %v, got %d %+v", len(want), want, len(lines), lines)
+	}
+	for i, w := range want {
+		if lines[i].Label != w {
+			t.Errorf("line %d: want %q, got %q", i, w, lines[i].Label)
+		}
+	}
+	if len(incomes) != 1 || incomes[0].Label != "Salary" {
+		t.Errorf("incomes: want only Salary, got %+v", incomes)
+	}
+}
