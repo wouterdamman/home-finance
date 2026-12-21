@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/wouterdamman/home-finance/compare/v3.0.0...v3.1.0) (2026-12-21)
+
+
+### Features
+
+* hide the savings categories behind the savings section ([#330](https://github.com/wouterdamman/home-finance/issues/330)) ([4039f45](https://github.com/wouterdamman/home-finance/commit/4039f454e4278ddfa3555a2198741ffae5419b94))
+
 ## [3.0.0](https://github.com/wouterdamman/home-finance/compare/v2.7.0...v3.0.0) (2026-12-21)
 
 
