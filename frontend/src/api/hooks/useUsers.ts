@@ -48,3 +48,17 @@ export function useUpdateUserRole() {
     },
   })
 }
+
+// Takes a user's access away or gives it back. The server wants a fresh
+// identity check, so call sites run this from a ReauthConfirmModal.
+export function useSetUserActive() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) =>
+      api.patch<void>(`/api/users/${id}/active`, { active }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] })
+      notifications.show({ color: 'green', message: i18n.t('common.saved') })
+    },
+  })
+}

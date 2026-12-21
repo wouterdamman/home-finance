@@ -15,6 +15,8 @@ POST  /api/me/avatar           (multipart; bytes land in users.avatar_data, not 
 GET   /api/users/:id/avatar    (auth-gated proxy — avatars are never a public URL)
 GET   /api/users                                (admin)
 PATCH /api/users/:id/role      (body: {"role": "admin"|"user"})  (admin — can't demote the last admin)
+PATCH /api/users/:id/active    (body: {"active": bool}; deactivating signs the user out everywhere
+                                and blocks sign-in; not yourself, not the last active admin)  (admin, reauth)
 
 GET  /api/years
 POST /api/years                                 (admin)

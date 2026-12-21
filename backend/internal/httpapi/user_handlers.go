@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -175,8 +176,10 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		DisplayName string  `json:"displayName"`
 		Role        string  `json:"role"`
 		AvatarURL   *string `json:"avatarUrl,omitempty"`
+		// DeactivatedAt is set when the user's access was taken away.
+		DeactivatedAt *time.Time `json:"deactivatedAt,omitempty"`
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id, email, display_name, role, avatar_content_type FROM users ORDER BY email`)
+	rows, err := s.pool.Query(r.Context(), `SELECT id, email, display_name, role, avatar_content_type, deactivated_at FROM users ORDER BY email`)
 	if err != nil {
 		dbError(w, "listUsers", err)
 		return
@@ -186,7 +189,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var avatarContentType *string
-		if err := rows.Scan(&ro.ID, &ro.Email, &ro.DisplayName, &ro.Role, &avatarContentType); err != nil {
+		if err := rows.Scan(&ro.ID, &ro.Email, &ro.DisplayName, &ro.Role, &avatarContentType, &ro.DeactivatedAt); err != nil {
 			dbError(w, "listUsers.scan", err)
 			return
 		}
@@ -239,7 +242,7 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 
-	rows, err := tx.Query(ctx, `SELECT id FROM users WHERE role='admin' ORDER BY id FOR UPDATE`)
+	rows, err := tx.Query(ctx, `SELECT id FROM users WHERE role='admin' AND deactivated_at IS NULL ORDER BY id FOR UPDATE`)
 	if err != nil {
 		dbError(w, "updateUserRole.lockAdmins", err)
 		return
@@ -254,8 +257,11 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only an active admin counts toward "one must remain": demoting a
+	// deactivated one takes nothing away.
 	var currentRole string
-	err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 FOR UPDATE`, id).Scan(&currentRole)
+	var targetActive bool
+	err = tx.QueryRow(ctx, `SELECT role, deactivated_at IS NULL FROM users WHERE id=$1 FOR UPDATE`, id).Scan(&currentRole, &targetActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		Error(w, http.StatusNotFound, "not_found", "user not found")
 		return
@@ -265,7 +271,7 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if currentRole == "admin" && body.Role != "admin" && adminCount <= 1 {
+	if currentRole == "admin" && targetActive && body.Role != "admin" && adminCount <= 1 {
 		Error(w, http.StatusConflict, "last_admin", "cannot demote the last remaining admin")
 		return
 	}
@@ -281,5 +287,94 @@ func (s *Server) handleUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditLog(ctx, "user.role_change", "user", id, map[string]any{"from": currentRole, "to": body.Role})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleSetUserActive takes a user's access away or gives it back. A user row
+// is never deleted: the append-only audit log refers to it. Deactivating ends
+// every session the user has (auth.Require checks the row on each request) and
+// refuses the next login.
+func (s *Server) handleSetUserActive(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	var body struct {
+		Active *bool `json:"active"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	if body.Active == nil {
+		Error(w, http.StatusBadRequest, "bad_request", "active is required")
+		return
+	}
+	if !s.requireFreshReauth(w, r) {
+		return
+	}
+	ctx := r.Context()
+	if self, _ := auth.UserIDFromCtx(ctx); self == id && !*body.Active {
+		Error(w, http.StatusConflict, "self", "you cannot deactivate your own account")
+		return
+	}
+
+	// Same locking as handleUpdateUserRole, for the same reason: two admins
+	// deactivating each other at once must not leave the app without one.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		dbError(w, "setUserActive.begin", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx, `SELECT id FROM users WHERE role='admin' AND deactivated_at IS NULL ORDER BY id FOR UPDATE`)
+	if err != nil {
+		dbError(w, "setUserActive.lockAdmins", err)
+		return
+	}
+	var adminCount int
+	for rows.Next() {
+		adminCount++
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		dbError(w, "setUserActive.lockAdmins", err)
+		return
+	}
+
+	var role string
+	var active bool
+	err = tx.QueryRow(ctx, `SELECT role, deactivated_at IS NULL FROM users WHERE id=$1 FOR UPDATE`, id).Scan(&role, &active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		Error(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	if err != nil {
+		dbError(w, "setUserActive.lockTarget", err)
+		return
+	}
+	if active == *body.Active {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !*body.Active && role == "admin" && adminCount <= 1 {
+		Error(w, http.StatusConflict, "last_admin", "cannot deactivate the last remaining admin")
+		return
+	}
+	if _, err := tx.Exec(ctx, `UPDATE users SET deactivated_at = CASE WHEN $2 THEN NULL ELSE now() END WHERE id=$1`, id, *body.Active); err != nil {
+		dbError(w, "setUserActive", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		dbError(w, "setUserActive.commit", err)
+		return
+	}
+	action := "user.deactivate"
+	if *body.Active {
+		action = "user.reactivate"
+	}
+	s.auditLog(ctx, action, "user", id, nil)
 	w.WriteHeader(http.StatusNoContent)
 }

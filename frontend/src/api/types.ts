@@ -6,6 +6,8 @@ export interface User {
   displayName: string
   role: UserRole
   avatarUrl?: string | null
+  // Set when an admin took this user's access away.
+  deactivatedAt?: string | null
 }
 
 // Category, Pot and IncomeSource deliberately live in api/hooks/useSettings.ts

@@ -380,6 +380,22 @@ func (s *Server) handleAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A deactivated account still exists at the identity provider and can
+	// complete the login there; it just does not get a session here.
+	var deactivated bool
+	if err := s.pool.QueryRow(r.Context(), `SELECT deactivated_at IS NOT NULL FROM users WHERE id=$1`, userID).Scan(&deactivated); err != nil {
+		s.clearOIDCFlowState(r.Context())
+		slog.Error("check user active", "err", err)
+		http.Error(w, "db error", http.StatusInternalServerError)
+		return
+	}
+	if deactivated {
+		s.clearOIDCFlowState(r.Context())
+		slog.Warn("login rejected: account is deactivated", "userID", userID)
+		http.Error(w, "this account has been deactivated; ask an administrator of this Home Finance installation", http.StatusForbidden)
+		return
+	}
+
 	if err := s.sm.RenewToken(r.Context()); err != nil {
 		// Fail closed: putting userID into the un-rotated token would
 		// defeat the session-fixation defense RenewToken exists for.

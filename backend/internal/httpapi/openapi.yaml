@@ -358,6 +358,55 @@ paths:
         "500":
           $ref: "#/components/responses/ServerError"
 
+  /api/users/{id}/active:
+    patch:
+      operationId: setUserActive
+      tags: [Users]
+      summary: Deactivates or reactivates a user. A user is never deleted, because the append-only audit log refers to the row. Deactivating ends every session the user has open and refuses the next sign-in. Admin only, and needs a fresh re-authentication.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active]
+              properties:
+                active:
+                  type: boolean
+      responses:
+        "204":
+          description: Done, or the user was already in that state.
+        "400":
+          description: Invalid id or body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "`reauth_required`: confirm your identity first."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: User not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`self`: you cannot deactivate your own account. `last_admin`: the last active admin cannot be deactivated."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
   /api/users/{id}/role:
     patch:
       operationId: updateUserRole
@@ -1544,6 +1593,37 @@ paths:
           $ref: "#/components/responses/BodyTooLarge"
         "500":
           $ref: "#/components/responses/ServerError"
+    delete:
+      operationId: deleteCategory
+      tags: [Categories]
+      summary: Permanently deletes a category that was never used; its description presets go with it. Anything with history is archived instead. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "204":
+          description: Category deleted.
+        "400":
+          description: Invalid id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Category not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`in_use`: the category has budget lines, transactions, subcategories or a savings role (Settings › Savings)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
 
   /api/categories/{id}/archive:
     post:
@@ -1601,37 +1681,6 @@ paths:
                   $ref: "#/components/schemas/TransactionDescriptionUsage"
         "400":
           $ref: "#/components/responses/BadRequest"
-        "500":
-          $ref: "#/components/responses/ServerError"
-    delete:
-      operationId: deleteCategory
-      tags: [Categories]
-      summary: Permanently deletes a category that was never used; its description presets go with it. Anything with history is archived instead. Admin only.
-      parameters:
-        - $ref: "#/components/parameters/EntityId"
-      responses:
-        "204":
-          description: Category deleted.
-        "400":
-          description: Invalid id.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: Category not found.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: "`in_use`: the category has budget lines, transactions, subcategories or a savings role (Settings › Savings)."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/ServerError"
 
@@ -4502,6 +4551,10 @@ components:
           enum: [admin, user]
         avatarUrl:
           type: string
+        deactivatedAt:
+          type: string
+          format: date-time
+          description: Set when an admin took this user's access away.
       required: [id, email, displayName, role]
 
     UpdateUserRoleRequest:
