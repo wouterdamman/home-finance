@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/wouterdamman/home-finance/compare/v2.6.0...v2.7.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **ui:** parse typed dates day-first in date inputs ([#317](https://github.com/wouterdamman/home-finance/issues/317)) ([6e8c8ad](https://github.com/wouterdamman/home-finance/commit/6e8c8ad3ca40ea7bc900262c5cf21dc60d5b9f29))
+
 ## [2.6.0](https://github.com/wouterdamman/home-finance/compare/v2.5.0...v2.6.0) (2026-12-21)
 
 
