@@ -982,9 +982,13 @@ func (s *Server) handleCreateIncomeEntry(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "createIncomeEntry", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	var body struct {
 		SourceID    *int64  `json:"sourceId"`
 		Label       *string `json:"label"`
@@ -1001,10 +1005,14 @@ func (s *Server) handleCreateIncomeEntry(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var id int64
-	if err := s.pool.QueryRow(r.Context(),
+	if err := tx.QueryRow(r.Context(),
 		`INSERT INTO income_entries (period_id,source_id,label,amount_cents,entry_type,notes,sort_order) VALUES ($1,$2,$3,$4,'normal',$5,$6) RETURNING id`,
 		periodID, body.SourceID, body.Label, body.AmountCents, body.Notes, body.SortOrder).Scan(&id); err != nil {
 		mapDBError(w, "handleCreateIncomeEntry", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "createIncomeEntry commit", err)
 		return
 	}
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "label": body.Label, "amountCents": body.AmountCents, "entryType": "normal", "notes": body.Notes, "sortOrder": body.SortOrder})
@@ -1048,14 +1056,22 @@ func (s *Server) handleUpdateIncomeEntry(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusNotFound, "not_found", "income entry not found")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "updateIncomeEntry", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	if carryoverEntryRefused(w, entryType) {
 		return
 	}
-	if _, err := s.pool.Exec(r.Context(), `UPDATE income_entries SET label=$2,amount_cents=$3,notes=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.Notes, body.SortOrder); err != nil {
+	if _, err := tx.Exec(r.Context(), `UPDATE income_entries SET label=$2,amount_cents=$3,notes=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.Notes, body.SortOrder); err != nil {
 		dbError(w, "handleUpdateIncomeEntry", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "updateIncomeEntry commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_entry.update", "income_entry", id, map[string]any{"periodId": periodID, "label": body.Label, "amountCents": body.AmountCents})
@@ -1076,9 +1092,13 @@ func (s *Server) handleDeleteIncomeEntry(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusNotFound, "not_found", "income entry not found")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "deleteIncomeEntry", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	if carryoverEntryRefused(w, entryType) {
 		return
 	}
@@ -1088,7 +1108,7 @@ func (s *Server) handleDeleteIncomeEntry(w http.ResponseWriter, r *http.Request)
 	}
 	if sourceID != nil {
 		var txCount int64
-		if err := s.pool.QueryRow(r.Context(), `SELECT count(*) FROM income_transactions WHERE period_id=$1 AND source_id=$2`, periodID, *sourceID).Scan(&txCount); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM income_transactions WHERE period_id=$1 AND source_id=$2`, periodID, *sourceID).Scan(&txCount); err != nil {
 			dbError(w, "handleDeleteIncomeEntry", err)
 			return
 		}
@@ -1097,8 +1117,12 @@ func (s *Server) handleDeleteIncomeEntry(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if _, err := s.pool.Exec(r.Context(), `DELETE FROM income_entries WHERE id=$1`, id); err != nil {
+	if _, err := tx.Exec(r.Context(), `DELETE FROM income_entries WHERE id=$1`, id); err != nil {
 		dbError(w, "handleDeleteIncomeEntry", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "deleteIncomeEntry commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_entry.delete", "income_entry", id, map[string]any{"periodId": periodID, "sourceId": sourceID, "label": label, "amountCents": amountCents})
@@ -1113,9 +1137,13 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "createBudgetLine", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	var body struct {
 		CategoryID  *int64  `json:"categoryId"`
 		Label       *string `json:"label"`
@@ -1132,7 +1160,7 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.CategoryID != nil {
 		var hasParent bool
-		if err := s.pool.QueryRow(r.Context(), `SELECT parent_id IS NOT NULL FROM categories WHERE id=$1`, *body.CategoryID).Scan(&hasParent); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT parent_id IS NOT NULL FROM categories WHERE id=$1`, *body.CategoryID).Scan(&hasParent); err != nil {
 			Error(w, http.StatusBadRequest, "bad_request", "invalid category")
 			return
 		}
@@ -1144,7 +1172,7 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		// line sums the child's transactions too, so both in one month would
 		// count them twice.
 		var childHasLine bool
-		if err := s.pool.QueryRow(r.Context(), `
+		if err := tx.QueryRow(r.Context(), `
 			SELECT EXISTS(
 				SELECT 1 FROM budget_lines bl JOIN categories c ON c.id = bl.category_id
 				WHERE bl.period_id=$1 AND c.parent_id=$2)`, periodID, *body.CategoryID).Scan(&childHasLine); err != nil {
@@ -1162,12 +1190,16 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 	// drift out of sync with its category's Settings-defined itemized state.
 	var id int64
 	var tracksTransactions bool
-	if err := s.pool.QueryRow(r.Context(),
+	if err := tx.QueryRow(r.Context(),
 		`INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order)
 		 VALUES ($1,$2,$3,$4,COALESCE((SELECT is_itemized FROM categories WHERE id=$2),false),$5)
 		 RETURNING id, tracks_transactions`,
 		periodID, body.CategoryID, body.Label, body.AmountCents, body.SortOrder).Scan(&id, &tracksTransactions); err != nil {
 		mapDBError(w, "handleCreateBudgetLine", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "createBudgetLine commit", err)
 		return
 	}
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": tracksTransactions, "sortOrder": body.SortOrder})
@@ -1201,14 +1233,18 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		Error(w, http.StatusNotFound, "not_found", "budget line not found")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "updateBudgetLine", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	// Turning tracking off would hide expected line items that still have to
 	// be paid, so refuse while any exist for this line or its child categories.
 	if wasTracking && !body.TracksTransactions && categoryID != nil {
 		var hasExpected bool
-		if err := s.pool.QueryRow(r.Context(), `
+		if err := tx.QueryRow(r.Context(), `
 			SELECT EXISTS(
 				SELECT 1 FROM transactions t
 				JOIN category_rollup cr ON cr.member_id=t.category_id
@@ -1225,7 +1261,7 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		// Linked transactions book deposits into pots or kid savings; hiding the
 		// line would leave those deposits without the expense that explains them.
 		var hasLinked bool
-		if err := s.pool.QueryRow(r.Context(), `
+		if err := tx.QueryRow(r.Context(), `
 			SELECT EXISTS(
 				SELECT 1 FROM transactions t
 				JOIN category_rollup cr ON cr.member_id=t.category_id
@@ -1241,8 +1277,12 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if _, err := s.pool.Exec(r.Context(), `UPDATE budget_lines SET label=$2,amount_cents=$3,tracks_transactions=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.TracksTransactions, body.SortOrder); err != nil {
+	if _, err := tx.Exec(r.Context(), `UPDATE budget_lines SET label=$2,amount_cents=$3,tracks_transactions=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.TracksTransactions, body.SortOrder); err != nil {
 		dbError(w, "handleUpdateBudgetLine", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "updateBudgetLine commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "budget_line.update", "budget_line", id, map[string]any{"periodId": periodID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": body.TracksTransactions})
@@ -1265,9 +1305,13 @@ func (s *Server) handleDeleteBudgetLine(w http.ResponseWriter, r *http.Request) 
 		Error(w, http.StatusNotFound, "not_found", "budget line not found")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "deleteBudgetLine", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	if amountCents != 0 {
 		Error(w, http.StatusConflict, "conflict", "budget line has a non-zero amount")
 		return
@@ -1278,7 +1322,7 @@ func (s *Server) handleDeleteBudgetLine(w http.ResponseWriter, r *http.Request) 
 		// category_id matches let a parent line be deleted while the spend it
 		// represented was booked on its children.
 		var txCount int64
-		if err := s.pool.QueryRow(r.Context(), `SELECT count(*) FROM transactions t JOIN category_rollup cr ON cr.member_id = t.category_id WHERE t.period_id=$1 AND cr.category_id=$2`, periodID, *categoryID).Scan(&txCount); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM transactions t JOIN category_rollup cr ON cr.member_id = t.category_id WHERE t.period_id=$1 AND cr.category_id=$2`, periodID, *categoryID).Scan(&txCount); err != nil {
 			dbError(w, "handleDeleteBudgetLine", err)
 			return
 		}
@@ -1287,8 +1331,12 @@ func (s *Server) handleDeleteBudgetLine(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if _, err := s.pool.Exec(r.Context(), `DELETE FROM budget_lines WHERE id=$1`, id); err != nil {
+	if _, err := tx.Exec(r.Context(), `DELETE FROM budget_lines WHERE id=$1`, id); err != nil {
 		dbError(w, "handleDeleteBudgetLine", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "deleteBudgetLine commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "budget_line.delete", "budget_line", id, map[string]any{"periodId": periodID, "categoryId": categoryID, "label": label, "amountCents": amountCents})
@@ -1651,22 +1699,30 @@ func (s *Server) handleDeleteTransaction(w http.ResponseWriter, r *http.Request)
 		dbError(w, "handleDeleteTransaction", err)
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "deleteTransaction", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	// The linked deposit is removed by the cascade, so its year has to be writable.
-	years, err := ledger.LinkedEntryYears(r.Context(), s.pool, id)
+	years, err := ledger.LinkedEntryYears(r.Context(), tx, id)
 	if err != nil {
 		dbError(w, "handleDeleteTransaction links", err)
 		return
 	}
 	for _, y := range years {
-		if !isYearWritable(r.Context(), s.pool, w, y) {
+		if !isYearWritable(r.Context(), tx, w, y) {
 			return
 		}
 	}
-	if _, err := s.pool.Exec(r.Context(), `DELETE FROM transactions WHERE id=$1`, id); err != nil {
+	if _, err := tx.Exec(r.Context(), `DELETE FROM transactions WHERE id=$1`, id); err != nil {
 		dbError(w, "handleDeleteTransaction", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "deleteTransaction commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "transaction.delete", "transaction", id, map[string]any{"periodId": periodID, "categoryId": categoryID, "amountCents": amountCents, "description": description, "destination": ledger.DestinationFromColumns(potID, kidID, owner), "linkedEntryYears": years})
@@ -1735,9 +1791,13 @@ func (s *Server) handleCreateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "createIncomeTransaction", &periodID, 0)
+	if !ok {
 		return
 	}
+	defer tx.Rollback(r.Context())
 	var body struct {
 		SourceID    int64   `json:"sourceId"`
 		AmountCents int64   `json:"amountCents"`
@@ -1762,10 +1822,14 @@ func (s *Server) handleCreateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var id int64
-	if err := s.pool.QueryRow(r.Context(),
+	if err := tx.QueryRow(r.Context(),
 		`INSERT INTO income_transactions (period_id,source_id,amount_cents,description,tx_date,status) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
 		periodID, body.SourceID, body.AmountCents, body.Description, body.TxDate, status).Scan(&id); err != nil {
 		mapDBError(w, "handleCreateIncomeTransaction", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "createIncomeTransaction commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_transaction.create", "income_transaction", id, map[string]any{"periodId": periodID, "sourceId": body.SourceID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate, "status": status})
@@ -1801,11 +1865,19 @@ func (s *Server) handleUpdateIncomeTransaction(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusConflict, "transaction_paid", "received transactions cannot be edited; mark it expected first")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "updateIncomeTransaction", &periodID, 0)
+	if !ok {
 		return
 	}
-	if _, err := s.pool.Exec(r.Context(), `UPDATE income_transactions SET amount_cents=$2,description=$3,tx_date=$4 WHERE id=$1`, id, body.AmountCents, body.Description, body.TxDate); err != nil {
+	defer tx.Rollback(r.Context())
+	if _, err := tx.Exec(r.Context(), `UPDATE income_transactions SET amount_cents=$2,description=$3,tx_date=$4 WHERE id=$1`, id, body.AmountCents, body.Description, body.TxDate); err != nil {
 		dbError(w, "handleUpdateIncomeTransaction", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "updateIncomeTransaction commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_transaction.update", "income_transaction", id, map[string]any{"periodId": periodID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.TxDate})
@@ -1829,11 +1901,19 @@ func (s *Server) handleDeleteIncomeTransaction(w http.ResponseWriter, r *http.Re
 		dbError(w, "handleDeleteIncomeTransaction", err)
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "deleteIncomeTransaction", &periodID, 0)
+	if !ok {
 		return
 	}
-	if _, err := s.pool.Exec(r.Context(), `DELETE FROM income_transactions WHERE id=$1`, id); err != nil {
+	defer tx.Rollback(r.Context())
+	if _, err := tx.Exec(r.Context(), `DELETE FROM income_transactions WHERE id=$1`, id); err != nil {
 		dbError(w, "handleDeleteIncomeTransaction", err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "deleteIncomeTransaction commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "income_transaction.delete", "income_transaction", id, map[string]any{"periodId": periodID, "sourceId": sourceID, "amountCents": amountCents, "description": description})
@@ -2269,9 +2349,6 @@ func (s *Server) handleReplaceSplits(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
 		return
 	}
-	if !isPeriodWritable(r.Context(), s.pool, w, periodID) {
-		return
-	}
 	var body struct {
 		Splits []splitInput `json:"splits"`
 	}
@@ -2338,9 +2415,10 @@ func (s *Server) handleReplaceSplits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		Error(w, http.StatusInternalServerError, "db_error", "could not start transaction")
+	// The period's shared lock is held until commit: the splits cannot change
+	// underneath a close that is reading them.
+	tx, ok := s.beginLockedWrite(w, r, "replaceSplits", &periodID, 0)
+	if !ok {
 		return
 	}
 	defer tx.Rollback(ctx)

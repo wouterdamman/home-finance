@@ -91,7 +91,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 
 	var rep Report
 
-	// Every single-row write endpoint goes through isPeriodWritable /
+	// Every single-row write endpoint goes through the period lock (beginLockedWrite) /
 	// isYearWritable (httpapi/helpers.go); the bulk import path had no
 	// equivalent at all. Without this check a workbook could rewrite a closed
 	// period inside a locked year while leaving periods.status and the lock
@@ -149,7 +149,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 		}
 	}
 
-	// A closed period is immutable for the same reason isPeriodWritable exists:
+	// A closed period is immutable for the same reason the write endpoints take the period lock:
 	// its totals have already been turned into pot allocations and a carryover
 	// income entry in the next period, so rewriting its rows leaves those
 	// unreconcilable with the period they came from. Checked after wipe/reset,

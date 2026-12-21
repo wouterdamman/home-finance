@@ -13,7 +13,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wouterdamman/home-finance/internal/auth"
 )
@@ -187,58 +186,23 @@ func (s *Server) auditLog(ctx context.Context, action, entityType string, entity
 	}
 }
 
-func isPeriodClosed(ctx context.Context, pool *pgxpool.Pool, periodID int64) (bool, error) {
-	var status string
-	err := pool.QueryRow(ctx, `SELECT status FROM periods WHERE id = $1`, periodID).Scan(&status)
-	if err != nil {
-		return false, err
-	}
-	return status == "closed", nil
+// rowQuerier is the one method the year-lock checks need. Both the pool and a
+// transaction satisfy it, so a handler that already holds a transaction can run
+// the check on that same connection instead of taking a second one.
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-func isYearLocked(ctx context.Context, pool *pgxpool.Pool, year int) (bool, error) {
+func isYearLocked(ctx context.Context, pool rowQuerier, year int) (bool, error) {
 	var locked bool
 	err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locked_years WHERE year=$1)`, year).Scan(&locked)
 	return locked, err
 }
 
-// isPeriodWritable is the only gate protecting a closed period or a locked
-// financial year from further writes, so it must fail *closed*. It previously
-// discarded both error returns, which collapsed any database failure — a
-// connection reset, a pool-acquire timeout, a cancelled context — into
-// "writable" and let the write through. Combined with an unbounded pool that
-// made exhaustion reachable, that turned the immutability guarantee of a
-// locked year into something an attacker could shake loose under load.
-func isPeriodWritable(ctx context.Context, pool *pgxpool.Pool, w http.ResponseWriter, periodID int64) bool {
-	closed, err := isPeriodClosed(ctx, pool, periodID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		Error(w, http.StatusNotFound, "not_found", "period not found")
-		return false
-	}
-	if err != nil {
-		dbError(w, "isPeriodClosed", err)
-		return false
-	}
-	if closed {
-		Error(w, http.StatusConflict, "period_closed", "period is closed")
-		return false
-	}
-	locked, err := isYearLockedForPeriod(ctx, pool, periodID)
-	if err != nil {
-		dbError(w, "isYearLockedForPeriod", err)
-		return false
-	}
-	if locked {
-		Error(w, http.StatusConflict, "year_locked", "year is locked")
-		return false
-	}
-	return true
-}
-
 // isYearWritable guards writes keyed on a calendar year rather than a period —
 // pot and kid ledger entries carry their own entry_date and have no period
 // linkage, so they were never covered by the locked-year check at all.
-func isYearWritable(ctx context.Context, pool *pgxpool.Pool, w http.ResponseWriter, year int) bool {
+func isYearWritable(ctx context.Context, pool rowQuerier, w http.ResponseWriter, year int) bool {
 	locked, err := isYearLocked(ctx, pool, year)
 	if err != nil {
 		dbError(w, "isYearLocked", err)
@@ -249,15 +213,4 @@ func isYearWritable(ctx context.Context, pool *pgxpool.Pool, w http.ResponseWrit
 		return false
 	}
 	return true
-}
-
-func isYearLockedForPeriod(ctx context.Context, pool *pgxpool.Pool, periodID int64) (bool, error) {
-	var locked bool
-	err := pool.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM locked_years ly
-			JOIN periods p ON p.year = ly.year
-			WHERE p.id = $1
-		)`, periodID).Scan(&locked)
-	return locked, err
 }

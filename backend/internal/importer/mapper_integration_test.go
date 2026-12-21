@@ -426,7 +426,7 @@ func TestCloseThroughDoesNotReClose(t *testing.T) {
 }
 
 // TestRunSkipsClosedPeriod: every single-row write endpoint refuses a closed
-// period via isPeriodWritable, but the bulk import path had no equivalent — a
+// period via the period lock, but the bulk import path had no equivalent — a
 // workbook silently rewrote a closed month's budget lines, leaving the pot
 // allocations the close had already written unreconcilable with the period.
 // The month is reported and skipped, not fatal: the rest of the workbook still
