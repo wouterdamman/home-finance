@@ -63,16 +63,16 @@ func findTemplateSourcePeriod(ctx context.Context, q querier, year, month, exclu
 // from a source period to a destination period, respecting template-only flags.
 func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID, srcPeriodID int64, destYear, destMonth int) error {
 	// Copy budget lines (respecting include_in_template flag on categories).
-	// A child category's line stays behind when its parent's line is copied
-	// too: the parent line already sums the child's transactions
-	// (category_rollup), so both together count them twice.
+	// Archived categories stay behind. So does a child category's line when its
+	// parent's line is copied too: the parent line already sums the child's
+	// transactions (category_rollup), so both together count them twice.
 	if _, err := q.Exec(ctx, `
 		INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order)
 		SELECT $1,bl.category_id,bl.label,CASE WHEN COALESCE(c.autofill_actual,false) THEN COALESCE(c.default_amount_cents,0) ELSE 0 END,COALESCE(c.is_itemized,false),bl.sort_order
 		FROM budget_lines bl
 		LEFT JOIN categories c ON c.id = bl.category_id
 		WHERE bl.period_id=$2
-		AND (bl.category_id IS NULL OR bl.category_id IN (SELECT id FROM categories WHERE include_in_template=true))
+		AND (bl.category_id IS NULL OR bl.category_id IN (SELECT id FROM categories WHERE include_in_template=true AND archived_at IS NULL))
 		AND NOT EXISTS (
 			SELECT 1 FROM budget_lines pl JOIN categories pc ON pc.id = pl.category_id
 			WHERE pl.period_id = bl.period_id AND pl.category_id = c.parent_id
@@ -133,7 +133,7 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 		SELECT t.category_id, t.amount_cents, t.description, t.dest_pot_id, t.dest_kid_id, t.dest_kid_owner
 		FROM transactions t
 		WHERE t.period_id=$1 AND t.repeats
-		AND t.category_id IN (SELECT id FROM categories WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true)
+		AND t.category_id IN (SELECT id FROM categories WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true AND archived_at IS NULL)
 		ORDER BY t.id`, srcPeriodID)
 	if err != nil {
 		return err
@@ -196,7 +196,7 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 		FROM income_entries ie
 		LEFT JOIN income_sources isrc ON isrc.id = ie.source_id
 		WHERE ie.period_id=$2 AND ie.entry_type='normal'
-		AND (ie.source_id IS NULL OR ie.source_id IN (SELECT id FROM income_sources WHERE include_in_template=true))`,
+		AND (ie.source_id IS NULL OR ie.source_id IN (SELECT id FROM income_sources WHERE include_in_template=true AND archived_at IS NULL))`,
 		destPeriodID, srcPeriodID); err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID
 		SELECT $1,it.source_id,it.amount_cents,it.description,make_date($3,$4,1),'expected'
 		FROM income_transactions it
 		WHERE it.period_id=$2
-		AND it.source_id IN (SELECT id FROM income_sources WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true)`,
+		AND it.source_id IN (SELECT id FROM income_sources WHERE include_in_template=true AND is_itemized=true AND autofill_actual=true AND archived_at IS NULL)`,
 		destPeriodID, srcPeriodID, destYear, destMonth); err != nil {
 		return err
 	}
