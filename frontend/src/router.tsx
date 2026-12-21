@@ -13,6 +13,7 @@ const Trends = lazy(() => import('./pages/Trends'))
 const MonthCompareDetail = lazy(() => import('./pages/MonthCompareDetail'))
 const MonthOverview = lazy(() => import('./pages/MonthOverview'))
 const MonthTransactions = lazy(() => import('./pages/MonthTransactions'))
+const MonthReconcile = lazy(() => import('./pages/MonthReconcile'))
 const IncomeTransactions = lazy(() => import('./pages/IncomeTransactions'))
 const Settings = lazy(() => import('./pages/Settings'))
 const Pots = lazy(() => import('./pages/Pots'))
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
       { path: '/trends/months', element: <Suspense fallback={fallback}><MonthCompareDetail /></Suspense> },
       { path: '/months/:year/:month', element: <Suspense fallback={fallback}><MonthOverview /></Suspense> },
       { path: '/months/:year/:month/transactions', element: <Suspense fallback={fallback}><MonthTransactions /></Suspense> },
+      { path: '/months/:year/:month/reconcile', element: <Suspense fallback={fallback}><MonthReconcile /></Suspense> },
       { path: '/months/:year/:month/income', element: <Suspense fallback={fallback}><IncomeTransactions /></Suspense> },
       { path: '/pots', element: <Suspense fallback={fallback}><Pots /></Suspense> },
       { path: '/pots/:id', element: <Suspense fallback={fallback}><PotDetail /></Suspense> },

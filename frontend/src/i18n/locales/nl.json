@@ -475,6 +475,44 @@
     "name_light": "Licht",
     "name_pastel": "Pastel"
   },
+  "reconcile": {
+    "menu": "Vergelijken met bank",
+    "title": "{{month}}/{{year}} vergelijken met de bank",
+    "description": "Kies een CSV-export van je bank (ING betaalrekening of creditcard). Het bestand wordt alleen voor deze vergelijking gebruikt en niet bewaard; er verandert niets in de maand.",
+    "file": "Bankexport",
+    "filePlaceholder": "Kies een .csv-bestand",
+    "compare": "Vergelijken",
+    "matchedCount": "{{count}} gekoppeld",
+    "bankOnlyCount": "{{count}} alleen bij de bank",
+    "appOnlyCount": "{{count}} alleen in de app",
+    "range": "Bankregels van {{from}} tot en met {{to}} vergeleken, de datums die de boekingen van deze maand beslaan; {{outside}} regels daarbuiten overgeslagen.",
+    "bankOnlyTitle": "Bij de bank, niet in de app",
+    "bankOnlyHelp": "Betalingen die de maand nog niet heeft. Voeg er een toe als transactie, of kijk of hij bij een andere maand hoort.",
+    "appOnlyTitle": "In de app, niet bij de bank",
+    "appOnlyHelp": "Boekingen zonder bankregel met hetzelfde bedrag: een verkeerd getypt bedrag, een betaling vanaf een andere rekening, of een die de bank nog niet heeft verwerkt.",
+    "expectedTitle": "Waarschijnlijk in orde",
+    "expectedHelp": "Overboekingen tussen je eigen rekeningen en creditcardafrekeningen. De app boekt de aankoop of de potjestoewijzing, niet de overboeking.",
+    "matchedTitle": "Gekoppeld",
+    "none": "Niets.",
+    "add": "Toevoegen",
+    "bankName": "Naam",
+    "bankDescription": "Omschrijving",
+    "inApp": "In de app",
+    "kindHeader": "Soort",
+    "dateDiffers": "datum wijkt af",
+    "hint": {
+      "own_transfer": "Overboeking eigen rekening",
+      "card_payment": "Creditcardafrekening"
+    },
+    "kind": {
+      "transaction": "Transactie",
+      "budget_line": "Vaste regel",
+      "income_transaction": "Inkomen",
+      "income_entry": "Inkomen",
+      "pot_withdrawal": "Opname potje",
+      "kid_withdrawal": "Opname kind"
+    }
+  },
   "backup": {
     "title": "Volledige back-up",
     "description": "Een back-up is één bestand met alles: alle jaren, potjes, kinderen, verdelingen, doelen en instellingen, precies zoals opgeslagen. Gebruik het als kopie of om naar een andere installatie te verhuizen. Gebruikers, aanmeldingen en het auditlog zitten er niet in.",

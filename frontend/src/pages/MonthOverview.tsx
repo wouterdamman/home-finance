@@ -507,6 +507,7 @@ export default function MonthOverview() {
             </Menu.Target>
             <Menu.Dropdown>
               <Menu.Item component={Link} to={`/months/${y}/${m}/transactions`}>{t('month.transactions')}</Menu.Item>
+              <Menu.Item component={Link} to={`/months/${y}/${m}/reconcile`}>{t('reconcile.menu')}</Menu.Item>
               {isAdmin && (isClosed
                 ? <Menu.Item color="orange" onClick={handleReopen}>{t('month.reopenAction')}</Menu.Item>
                 : <Menu.Item color="green" onClick={handleClose}>{t('month.closeAction')}</Menu.Item>)}
@@ -896,6 +897,9 @@ export default function MonthOverview() {
         <Group>
           <Button component={Link} to={`/months/${y}/${m}/transactions`} variant="subtle" size="sm">
             {t('month.transactions')}
+          </Button>
+          <Button component={Link} to={`/months/${y}/${m}/reconcile`} variant="subtle" size="sm">
+            {t('reconcile.menu')}
           </Button>
           {isAdmin && !isClosed && (
             <Button color="red" variant="subtle" size="sm" onClick={() => setDeleteOpen(true)}>
