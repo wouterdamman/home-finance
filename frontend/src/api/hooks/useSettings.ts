@@ -99,6 +99,16 @@ export function useArchiveCategory() {
   })
 }
 
+// Only a category that was never used can be deleted; the server answers 409
+// in_use otherwise and the app-wide mutation error handler shows why.
+export function useDeleteCategory() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.delete(`/api/categories/${id}`),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
+  })
+}
+
 export function useIncomeSources() {
   return useQuery<IncomeSource[]>({
     queryKey: ['income-sources'],

@@ -46,6 +46,7 @@ PUT  /api/periods/:id/splits   (carryover pot's percentage is always server-comp
 
 GET  /api/categories
 POST/PUT /api/categories, /api/categories/:id, /api/categories/:id/archive     (admin)
+DELETE /api/categories/:id     (only one that was never used; 409 in_use otherwise)   (admin)
 GET  /api/income-sources
 POST/PUT /api/income-sources/*                                                  (admin)
 GET  /api/pots
