@@ -565,6 +565,7 @@
     "perMonth": "Per month",
     "month": "Month",
     "viewAll": "View all",
+    "potsAsOf": "Balance at the end of {{year}}",
     "saved": "Saved"
   },
   "monthNotice": {
