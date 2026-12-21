@@ -1,5 +1,46 @@
 # Changelog
 
+## [3.0.0](https://github.com/wouterdamman/home-finance/compare/v2.7.0...v3.0.0) (2026-12-21)
+
+
+### Features
+
+* compare a month with a bank CSV export ([80fa88a](https://github.com/wouterdamman/home-finance/commit/80fa88a17511f5ca3debbf18f17a573ba59c8d2e))
+* Compare with bank page for a month ([1a35f8d](https://github.com/wouterdamman/home-finance/commit/1a35f8d4efd6ea8b5be6977d993ff68213958309))
+* create, rename and archive kids through the API ([747d8ea](https://github.com/wouterdamman/home-finance/commit/747d8ea389d7517eefa81211c40c93e25f7c8283))
+* deactivate a user ([42400ee](https://github.com/wouterdamman/home-finance/commit/42400ee6fdf8678b8ac1b7c30258d5bea8393565))
+* delete a category that was never used ([4b81acd](https://github.com/wouterdamman/home-finance/commit/4b81acd41c34ffb91f509cb9be8249bf7b50e265))
+* download and restore a backup under Settings ([bec28d5](https://github.com/wouterdamman/home-finance/commit/bec28d5b4b316423aac5f13aba06d4af02509fab))
+* full backup and restore of all app data ([14bdc48](https://github.com/wouterdamman/home-finance/commit/14bdc48c34d0f9b5b542f1469757740dad073d6b))
+* manage kids under Settings ([2bb1eeb](https://github.com/wouterdamman/home-finance/commit/2bb1eeb173ac5c1b163efd5a995be10f103030bc))
+* remove the legacy Fam_Finance import and category aliases ([9fbfc40](https://github.com/wouterdamman/home-finance/commit/9fbfc4048d3ecb490055d9646f188fb384872a20))
+
+
+### Bug Fixes
+
+* answer 4xx instead of 500 for input the client can correct ([0006192](https://github.com/wouterdamman/home-finance/commit/00061921fc273dffd32bb98b7413b7f4cd53c53f))
+* ask for the date and amount when marking a savings deposit paid ([9ca8ff2](https://github.com/wouterdamman/home-finance/commit/9ca8ff2a0785c9a892d48091951ac0f972056944))
+* book a pot or kid withdrawal into its month by default ([5186515](https://github.com/wouterdamman/home-finance/commit/5186515fbbc50ad9d0fe6275f0d28196360b2eb3))
+* default a new entry's date to the month being viewed ([c488783](https://github.com/wouterdamman/home-finance/commit/c4887830a3eece87480156813ca98cd9c4a266c7))
+* hold the period lock for every write into a month ([4179e05](https://github.com/wouterdamman/home-finance/commit/4179e05557c2d1337bf3e60e268b56efa297f612))
+* keep categories named like the export's own section words ([3d19f51](https://github.com/wouterdamman/home-finance/commit/3d19f515aa11e994ac8d496eea48d46ba3117708))
+* keep the query string when a 401 sends the user to login ([bf28534](https://github.com/wouterdamman/home-finance/commit/bf285340807366a807c8a0a194f5a30d8132ed9e))
+* lock a pot's kind once the pot is in use ([9c14218](https://github.com/wouterdamman/home-finance/commit/9c14218c7883d5625d83441ad109ae497fcf0c1d))
+* make the carryover income entry read-only ([631de38](https://github.com/wouterdamman/home-finance/commit/631de38a7863825415392b5e03ce6088b7f85aed))
+* only book a linked deposit when the month counts the expense ([0c54dbf](https://github.com/wouterdamman/home-finance/commit/0c54dbf58817c4c31ac8ac974747e70e44febf37))
+* record creates of lines and master data in the audit log ([c73c82c](https://github.com/wouterdamman/home-finance/commit/c73c82c7f903c43ab2c29608e304f6bcb5ecfa65))
+* refresh every cached view that a close, reopen or import changes ([03e545b](https://github.com/wouterdamman/home-finance/commit/03e545b5d137bfad81f42ff4a3f7d0f68d0b7bc7))
+* refuse a parent budget line next to a subcategory's line ([ce414aa](https://github.com/wouterdamman/home-finance/commit/ce414aa3b110b55b7b31a853ba7b6feab9039e04))
+* refuse an import wipe that would break the carryover between years ([01d6547](https://github.com/wouterdamman/home-finance/commit/01d65479631d7262b2fa4076203ce0ab65c997a5))
+* refuse archiving a pot that still has a balance ([5bd2a52](https://github.com/wouterdamman/home-finance/commit/5bd2a52cd32f39e3f824c4d6ba9a56525085dac3))
+* refuse closing a month while the month before it is open ([193b799](https://github.com/wouterdamman/home-finance/commit/193b799e105bc87e0eb7727f5fe67e145b868aba))
+* report a failed session lookup instead of treating it as signed out ([e43bb0a](https://github.com/wouterdamman/home-finance/commit/e43bb0afbb9d1493d6e5fa16d4f778a8ffe8ccbd))
+* say when the browser blocked the reauth popup ([3a7e349](https://github.com/wouterdamman/home-finance/commit/3a7e34916396441b5d1af9d9fe557264ef9f5db3))
+* show pot balances as of year end on a past year's dashboard ([ec88a9c](https://github.com/wouterdamman/home-finance/commit/ec88a9cac3eb886ec9dc1208e29b74be6f03d1aa))
+* stop copying archived categories and income sources into new months ([b50d5c1](https://github.com/wouterdamman/home-finance/commit/b50d5c1811e7ce826ab197d2ed6f0bfef7eea801))
+* stop seeding the household's kids from migration 0017 ([fdfbec6](https://github.com/wouterdamman/home-finance/commit/fdfbec68d986f2324545929efda4780f40b24715))
+* warn when a withdrawal is more than the balance ([cc76801](https://github.com/wouterdamman/home-finance/commit/cc7680175c827d3fc306713918c66a1ea342a467))
+
 ## [2.7.0](https://github.com/wouterdamman/home-finance/compare/v2.6.0...v2.7.0) (2026-12-21)
 
 
