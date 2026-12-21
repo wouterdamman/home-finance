@@ -629,3 +629,56 @@ func TestCloseThroughFreezesTarget(t *testing.T) {
 		t.Errorf("frozen target: want 100000, got %d", *target)
 	}
 }
+
+// TestCloseThroughRunsTheSharedCloseGuards: the importer's close used to be a
+// hand-kept copy of the API's and drifted from it. Both now run
+// ledger.ClosePeriod, so a guard the API has, such as closing months in order,
+// holds for an import too. Owns 2034.
+func TestCloseThroughRunsTheSharedCloseGuards(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+
+	const year = 2034
+	const potName = "ZTest Pot 2034"
+	const incomeLabel = "ZTest Income 2034"
+
+	t.Cleanup(func() {
+		pool.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
+		pool.Exec(ctx, `DELETE FROM years WHERE year=$1`, year)
+		pool.Exec(ctx, `DELETE FROM pots WHERE name=$1`, potName)
+		pool.Exec(ctx, `DELETE FROM income_sources WHERE name=$1`, incomeLabel)
+	})
+	if _, err := pool.Exec(ctx, `INSERT INTO periods (year, month) VALUES ($1, 1)`, year); err != nil {
+		t.Fatalf("create open January: %v", err)
+	}
+
+	february := []SheetData{{
+		Year: year, Month: 2, Kind: "Overview",
+		Incomes: []IncomeRow{{Label: incomeLabel, AmountCents: 50000}},
+		Splits:  []SplitRow{{PotName: potName, Percentage: 100}},
+	}}
+	_, err := Run(ctx, pool, february, ImportOptions{Year: year, CloseThrough: 2})
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("closing February while January is open: want a *ValidationError, got %T: %v", err, err)
+	}
+	if ve.Month != 2 || !strings.Contains(ve.Message, "2034-01") {
+		t.Errorf("validation error: want month 2 naming 2034-01, got month %d: %s", ve.Month, ve.Message)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE periods SET status='closed', closed_at=now() WHERE year=$1 AND month=1`, year); err != nil {
+		t.Fatalf("close January: %v", err)
+	}
+	if _, err := Run(ctx, pool, february, ImportOptions{Year: year, CloseThrough: 2}); err != nil {
+		t.Fatalf("closing February after January: %v", err)
+	}
+	var description, entryDate string
+	if err := pool.QueryRow(ctx, `
+		SELECT pl.description, pl.entry_date::text FROM pot_ledger pl JOIN pots p ON p.id=pl.pot_id
+		WHERE p.name=$1 AND pl.entry_type='allocation'`, potName).Scan(&description, &entryDate); err != nil {
+		t.Fatalf("read allocation: %v", err)
+	}
+	if description != "Monthly allocation" || entryDate != "2034-02-28" {
+		t.Errorf("allocation: want 'Monthly allocation' dated 2034-02-28, got %q dated %s", description, entryDate)
+	}
+}
