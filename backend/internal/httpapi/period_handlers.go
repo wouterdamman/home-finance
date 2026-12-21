@@ -32,6 +32,13 @@ type querier interface {
 }
 
 // nextPeriodOf returns the calendar month following (year, month).
+func previousPeriodOf(year, month int) (int, int) {
+	if month == 1 {
+		return year - 1, 12
+	}
+	return year, month - 1
+}
+
 func nextPeriodOf(year, month int) (int, int) {
 	if month >= 12 {
 		return year + 1, 1
@@ -638,6 +645,21 @@ func (s *Server) handleClosePeriod(w http.ResponseWriter, r *http.Request) {
 	}
 	if nextStatus == "closed" {
 		Error(w, http.StatusConflict, "next_period_closed", "cannot close: next period is already closed")
+		return
+	}
+	// Months close in order. Closing this one first would leave the month
+	// before it stuck open: its own close has to write a carryover into this
+	// month, which by then is closed.
+	prevYear, prevMonth := previousPeriodOf(preYear, preMonth)
+	var prevStatus string
+	if err := s.pool.QueryRow(ctx, `SELECT status FROM periods WHERE year=$1 AND month=$2`, prevYear, prevMonth).
+		Scan(&prevStatus); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		dbError(w, "handleClosePeriod", err)
+		return
+	}
+	if prevStatus == "open" {
+		Error(w, http.StatusConflict, "previous_period_open",
+			fmt.Sprintf("cannot close: %04d-%02d is still open; close that month first", prevYear, prevMonth))
 		return
 	}
 
