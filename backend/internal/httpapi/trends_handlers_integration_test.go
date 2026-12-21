@@ -600,6 +600,9 @@ func TestTrendsPotBalancesAdjustmentClassifiedBySign(t *testing.T) {
 
 	t.Cleanup(func() {
 		pool.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
+		// The manual entries have no period, so they do not cascade with it
+		// and would keep the pot from being deleted (one leaked pot per run).
+		pool.Exec(ctx, `DELETE FROM pot_ledger WHERE pot_id IN (SELECT id FROM pots WHERE name=$1)`, potName)
 		pool.Exec(ctx, `DELETE FROM pots WHERE name=$1`, potName)
 	})
 
