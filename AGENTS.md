@@ -82,6 +82,7 @@ See `README.md` for full stack details.
 
 ## Known gotchas
 
+- No real names of people in the repo: not in migrations, tests, seed data, fixtures or docs. Use invented ones (the seeders use Noor, Daan and Sem). The repo is public, and so is every image built from it. Migration `0017_kid_savings.sql` once seeded the household's own kids; that `INSERT` was removed from the file on purpose (the one deliberate exception to "never edit a migration": databases that already ran it keep their rows, a fresh one starts without kids). Kids are master data now, managed under Settings › Kids (`POST/PUT /api/kids`, `POST /api/kids/{id}/archive`), so a fresh database has none until one is added there or a seeder runs.
 - `ModalsProvider` (from `@mantine/modals`, mounted in `frontend/src/main.tsx`) must wrap the app for `modals.openConfirmModal()` to render anything — used for close/reopen month and pot-entry delete confirmations. Without it, calls silently no-op with no console error.
 - `@mantine/modals` has no `styles.css` of its own (it reuses core `Modal` styling) — never add a `'@mantine/modals/styles.css'` import, it breaks the Vite build. `@mantine/core`, `@mantine/notifications`, `@mantine/charts`, and `@mantine/dates` each do ship one.
 - Local dev Postgres volume must mount at `/var/lib/postgresql` (not `.../data`) — required by the postgres:18+ image layout.
