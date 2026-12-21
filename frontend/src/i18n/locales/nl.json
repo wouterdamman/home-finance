@@ -467,6 +467,18 @@
     "name_light": "Licht",
     "name_pastel": "Pastel"
   },
+  "backup": {
+    "title": "Volledige back-up",
+    "description": "Een back-up is één bestand met alles: alle jaren, potjes, kinderen, verdelingen, doelen en instellingen, precies zoals opgeslagen. Gebruik het als kopie of om naar een andere installatie te verhuizen. Gebruikers, aanmeldingen en het auditlog zitten er niet in.",
+    "download": "Back-up downloaden",
+    "downloadStarted": "Back-up gedownload",
+    "downloadReauth": "De back-up bevat de volledige financiële geschiedenis. Bevestig je identiteit om hem te downloaden.",
+    "restoreFile": "Back-upbestand",
+    "restoreFilePlaceholder": "Kies een .json-back-up",
+    "restore": "Back-up terugzetten",
+    "restoreWarning": "Terugzetten vervangt ALLE huidige gegevens door de inhoud van de back-up. Alles wat sinds die back-up is ingevoerd gaat verloren.",
+    "restoreSuccess": "Back-up teruggezet: {{count}} rijen"
+  },
   "export": {
     "description": "Download inkomsten, uitgaven en transacties van een heel jaar of geselecteerde maanden als Excel-bestand.",
     "scope": "Bereik",

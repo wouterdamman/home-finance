@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { useYears, useImportXLSX } from '../../api/hooks/usePeriods'
 import { useCurrentYear } from '../../api/hooks/useCurrentYear'
 import { getErrorMessage } from '../../api/client'
+import { downloadBackup, ReauthRequiredError, useRestoreBackup } from '../../api/hooks/useBackup'
 import type { ImportReport } from '../../api/types'
 import MoneyText from '../MoneyText'
 import ReauthConfirmModal from '../ReauthConfirmModal'
@@ -81,6 +82,97 @@ export default function ExportImportTab() {
       <Divider my="sm" />
 
       <ImportSection />
+
+      <Divider my="sm" />
+
+      <BackupSection />
+    </Stack>
+  )
+}
+
+// A backup is every table exactly as stored; the Excel export above is a
+// per-year editing format that leaves out what a spreadsheet has no place for.
+function BackupSection() {
+  const { t } = useTranslation()
+  const restore = useRestoreBackup()
+  const [file, setFile] = useState<File | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [downloadReauth, { open: openDownloadReauth, close: closeDownloadReauth }] = useDisclosure(false)
+  const [restoreOpened, { open: openRestore, close: closeRestore }] = useDisclosure(false)
+
+  // Tries the download first and asks for an identity check only when the
+  // server wants one, so a recent check is not asked for twice.
+  const runDownload = async () => {
+    setDownloading(true)
+    try {
+      await downloadBackup()
+      closeDownloadReauth()
+      notifications.show({ color: 'green', message: t('backup.downloadStarted') })
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) {
+        openDownloadReauth()
+      } else {
+        notifications.show({ color: 'red', title: t('common.error'), message: getErrorMessage(err, t('common.error')) })
+      }
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  const runRestore = () => {
+    if (!file) return
+    restore.mutate(file, {
+      onSuccess: (data) => {
+        closeRestore()
+        setFile(null)
+        const total = Object.values(data.rows).reduce((sum, n) => sum + n, 0)
+        notifications.show({ color: 'green', message: t('backup.restoreSuccess', { count: total }) })
+      },
+      // The failure itself is reported by the app-wide mutation error handler.
+      onError: () => closeRestore(),
+    })
+  }
+
+  return (
+    <Stack gap="md">
+      <Text size="sm" fw={600}>{t('backup.title')}</Text>
+      <Text size="sm" c="dimmed">{t('backup.description')}</Text>
+      <Button variant="default" leftSection={<IconDownload size={16} />} loading={downloading} onClick={runDownload}>
+        {t('backup.download')}
+      </Button>
+
+      <FileInput
+        label={t('backup.restoreFile')}
+        placeholder={t('backup.restoreFilePlaceholder')}
+        accept="application/json,.json"
+        value={file}
+        onChange={setFile}
+        clearable
+      />
+      <Alert color="red" icon={<IconAlertTriangle size={16} />}>{t('backup.restoreWarning')}</Alert>
+      <Button color="red" variant="light" leftSection={<IconUpload size={16} />} disabled={!file} onClick={openRestore}>
+        {t('backup.restore')}
+      </Button>
+
+      <ReauthConfirmModal
+        opened={downloadReauth}
+        onClose={closeDownloadReauth}
+        title={t('backup.download')}
+        warningText={t('backup.downloadReauth')}
+        confirmLabel={t('backup.download')}
+        confirmColor="green"
+        loading={downloading}
+        onConfirm={runDownload}
+      />
+      <ReauthConfirmModal
+        opened={restoreOpened}
+        onClose={closeRestore}
+        title={t('backup.restore')}
+        warningText={t('backup.restoreWarning')}
+        confirmLabel={t('backup.restore')}
+        loading={restore.isPending}
+        onConfirm={runRestore}
+      />
     </Stack>
   )
 }
