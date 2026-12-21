@@ -475,6 +475,44 @@
     "name_light": "Light",
     "name_pastel": "Pastel"
   },
+  "reconcile": {
+    "menu": "Compare with bank",
+    "title": "Compare {{month}}/{{year}} with the bank",
+    "description": "Choose a CSV export from your bank (ING current account or credit card). The file is only used for this comparison and is not stored; nothing in the month changes.",
+    "file": "Bank export",
+    "filePlaceholder": "Choose a .csv file",
+    "compare": "Compare",
+    "matchedCount": "{{count}} matched",
+    "bankOnlyCount": "{{count}} only at the bank",
+    "appOnlyCount": "{{count}} only in the app",
+    "range": "Compared bank rows dated {{from}} to {{to}}, the dates this month's bookings cover; {{outside}} rows outside that were skipped.",
+    "bankOnlyTitle": "At the bank, not in the app",
+    "bankOnlyHelp": "Payments the month does not have yet. Add one as a transaction, or check whether it belongs to another month.",
+    "appOnlyTitle": "In the app, not at the bank",
+    "appOnlyHelp": "Bookings without a bank row of the same amount: a mistyped amount, a payment made from another account, or one the bank has not processed yet.",
+    "expectedTitle": "Probably fine",
+    "expectedHelp": "Transfers between your own accounts and credit card settlements. The app books the purchase or the pot allocation, not the transfer.",
+    "matchedTitle": "Matched",
+    "none": "Nothing here.",
+    "add": "Add",
+    "bankName": "Name",
+    "bankDescription": "Description",
+    "inApp": "In the app",
+    "kindHeader": "Type",
+    "dateDiffers": "date differs",
+    "hint": {
+      "own_transfer": "Own account transfer",
+      "card_payment": "Credit card settlement"
+    },
+    "kind": {
+      "transaction": "Transaction",
+      "budget_line": "Fixed line",
+      "income_transaction": "Income",
+      "income_entry": "Income",
+      "pot_withdrawal": "Pot withdrawal",
+      "kid_withdrawal": "Kid withdrawal"
+    }
+  },
   "backup": {
     "title": "Full backup",
     "description": "A backup is one file with everything: all years, pots, kids, splits, targets and settings, exactly as stored. Use it to keep a copy or to move to another installation. Users, sign-ins and the audit log are not in it.",

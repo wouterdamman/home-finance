@@ -64,6 +64,11 @@ export default function MonthTransactions() {
   const initialCatId = itemizedLines.some(bl => String(bl.categoryId) === categoryParam)
     ? categoryParam!
     : String(defaultCatId)
+  // The reconcile page links here to add a bank row the month is missing; the
+  // add form of whichever category tab is opened starts from those values.
+  const prefill: Prefill | undefined = searchParams.get('amount')
+    ? { amountCents: Number(searchParams.get('amount')), date: searchParams.get('date'), description: searchParams.get('description') ?? '' }
+    : undefined
   const categoryById = new Map((categories ?? []).map(c => [c.id, c.name] as const))
   const budgetLineLabel = (bl: typeof itemizedLines[number]) =>
     bl.label ?? (bl.categoryId != null ? categoryById.get(bl.categoryId) : undefined) ?? '—'
@@ -95,6 +100,7 @@ export default function MonthTransactions() {
               <CategoryTab
                 periodId={periodId}
                 defaultDate={defaultEntryDate(y, m)}
+                prefill={prefill}
                 categoryId={bl.categoryId}
                 isClosed={isClosed}
               />
@@ -106,7 +112,9 @@ export default function MonthTransactions() {
   )
 }
 
-function CategoryTab({ periodId, categoryId, isClosed, defaultDate }: { periodId: number; categoryId: number; isClosed: boolean; defaultDate: string }) {
+interface Prefill { amountCents: number; date: string | null; description: string }
+
+function CategoryTab({ periodId, categoryId, isClosed, defaultDate, prefill }: { periodId: number; categoryId: number; isClosed: boolean; defaultDate: string; prefill?: Prefill }) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 47.99em)', undefined, { getInitialValueInEffect: false })
   const { data: txs, isLoading } = useTransactions(periodId, categoryId)
@@ -121,9 +129,9 @@ function CategoryTab({ periodId, categoryId, isClosed, defaultDate }: { periodId
   const markPaidTx = useMarkTransactionPaid(periodId)
   const markExpectedTx = useMarkTransactionExpected(periodId)
 
-  const [desc, setDesc] = useState('')
-  const [amount, setAmount] = useState<number | string>('')
-  const [txDate, setTxDate] = useState<string | null>(defaultDate)
+  const [desc, setDesc] = useState(prefill?.description ?? '')
+  const [amount, setAmount] = useState<number | string>(prefill && Number.isFinite(prefill.amountCents) ? prefill.amountCents / 100 : '')
+  const [txDate, setTxDate] = useState<string | null>(prefill?.date ?? defaultDate)
   const [newStatus, setNewStatus] = useState<'expected' | 'paid'>('paid')
   // Until the user picks a destination by hand, the add form follows the
   // description (preset target, else the category's savings pot).
