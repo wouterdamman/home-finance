@@ -1230,10 +1230,14 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "bad_request", "cannot edit an automatically generated entry")
 		return
 	}
-	if periodID != nil && !isPeriodWritable(r.Context(), s.pool, w, *periodID) {
+	// The period's shared lock is held until commit, so this write cannot
+	// slip in while the month is being closed.
+	tx, ok := s.beginLockedWrite(w, r, "updatePotEntry", periodID, 0)
+	if !ok {
 		return
 	}
-	if !isYearWritable(r.Context(), s.pool, w, entryDate.Year()) {
+	defer tx.Rollback(r.Context())
+	if !isYearWritable(r.Context(), tx, w, entryDate.Year()) {
 		return
 	}
 	amount := body.AmountCents
@@ -1248,13 +1252,17 @@ func (s *Server) handleUpdatePotEntry(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	tag, err := s.pool.Exec(r.Context(), `UPDATE pot_ledger SET amount_cents=$2 WHERE id=$1`, id, amount)
+	tag, err := tx.Exec(r.Context(), `UPDATE pot_ledger SET amount_cents=$2 WHERE id=$1`, id, amount)
 	if err != nil {
 		mapDBError(w, "updatePotEntry", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
 		Error(w, http.StatusNotFound, "not_found", "entry not found")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		dbError(w, "updatePotEntry commit", err)
 		return
 	}
 	s.auditLog(r.Context(), "pot.entry.update", "pot", potID, map[string]any{"entryId": id, "entryType": entryType, "amountCents": amount})
