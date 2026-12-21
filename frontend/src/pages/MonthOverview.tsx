@@ -23,6 +23,7 @@ import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
 import { localizeCarryoverLabel } from '../lib/carryoverLabel'
 import { getErrorMessage } from '../api/client'
+import { defaultEntryDate } from '../lib/defaultEntryDate'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import SavingsDeposits from '../components/month/SavingsDeposits'
@@ -211,8 +212,7 @@ export default function MonthOverview() {
   const selectedWdSource = effectiveWdSource
     ? { kind: effectiveWdSource.startsWith('kid:') ? 'kid' as const : 'pot' as const, id: Number(effectiveWdSource.split(':')[1]) }
     : null
-  const firstOfMonth = dayjs(`${y}-${String(m).padStart(2, '0')}-01`)
-  const defaultWdDate = dayjs().isSame(firstOfMonth, 'month') ? dayjs().format('YYYY-MM-DD') : firstOfMonth.format('YYYY-MM-DD')
+  const defaultWdDate = defaultEntryDate(y, m)
   const withdrawalDate = wdDate ?? defaultWdDate
   const canAddWithdrawal = !!selectedWdSource && parseCents(wdAmount) > 0 && !!withdrawalDate
 
