@@ -188,7 +188,9 @@ export function useClosePeriod(periodId: number, year: number, month: number) {
   return useMutation({
     mutationFn: () => api.post(`/api/periods/${periodId}/close`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period', periodId] })
+      // Every period, not just this one: the close writes a carryover line (and
+      // for a new month the whole template) into the next month's overview.
+      qc.invalidateQueries({ queryKey: ['period'] })
       for (const y of yearsTouchedByPeriodMutation(year, month)) {
         qc.invalidateQueries({ queryKey: ['year-summary', y] })
       }
@@ -274,7 +276,8 @@ export function useReopenPeriod(periodId: number, year: number, month: number) {
   return useMutation({
     mutationFn: () => api.post(`/api/periods/${periodId}/reopen`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period', periodId] })
+      // Every period: reopening takes the carryover line back out of the next month.
+      qc.invalidateQueries({ queryKey: ['period'] })
       for (const y of yearsTouchedByPeriodMutation(year, month)) {
         qc.invalidateQueries({ queryKey: ['year-summary', y] })
       }
@@ -310,10 +313,18 @@ export function useImportXLSX() {
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['years'] })
       qc.invalidateQueries({ queryKey: ['periods', vars.year] })
-      qc.invalidateQueries({ queryKey: ['year-summary', vars.year] })
+      // Every year: the imported year's carryover lands in the next year, and
+      // each later year's dashboard shows pot balances that include this one.
+      qc.invalidateQueries({ queryKey: ['year-summary'] })
       qc.invalidateQueries({ queryKey: ['categories'] })
       qc.invalidateQueries({ queryKey: ['income-sources'] })
       qc.invalidateQueries({ queryKey: ['pots'] })
+      qc.invalidateQueries({ queryKey: ['kids'] })
+      // An import rewrites whole months: every cached month page and
+      // transaction list of that year is out of date.
+      qc.invalidateQueries({ queryKey: ['period'] })
+      qc.invalidateQueries({ queryKey: ['transactions'] })
+      qc.invalidateQueries({ queryKey: ['income-transactions'] })
       invalidateSavingsLedgerQueries(qc)
       invalidatePeriodAggregates(qc)
     },

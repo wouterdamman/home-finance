@@ -9,6 +9,10 @@ export function invalidatePeriodAggregates(qc: QueryClient) {
   qc.invalidateQueries({ queryKey: ['trends-years'] })
   qc.invalidateQueries({ queryKey: ['trends-monthly-totals'] })
   qc.invalidateQueries({ queryKey: ['trends-income-sources'] })
+  qc.invalidateQueries({ queryKey: ['trends-descriptions'] })
+  // The period list carries each month's status and is what the pot and kid
+  // pages offer as months to book a withdrawal into.
+  qc.invalidateQueries({ queryKey: ['periods'] })
 }
 
 // Closing/reopening writes allocation ledger rows and a carryover entry, so
