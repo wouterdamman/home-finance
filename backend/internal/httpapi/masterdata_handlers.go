@@ -775,8 +775,21 @@ func (s *Server) handleArchivePot(w http.ResponseWriter, r *http.Request) {
 		dbError(w, "archivePot", err)
 		return
 	}
-	if archivedAt != nil && !detachPotSplits(ctx, tx, w, id) {
-		return
+	if archivedAt != nil {
+		// Every balance screen leaves archived pots out, so money still in the
+		// pot would drop out of sight. It has to be withdrawn or moved first.
+		var balance int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount_cents),0) FROM pot_ledger WHERE pot_id=$1`, id).Scan(&balance); err != nil {
+			dbError(w, "archivePot.balance", err)
+			return
+		}
+		if balance != 0 {
+			Error(w, http.StatusConflict, "pot_not_empty", "this pot still has a balance; bring it to zero before archiving it")
+			return
+		}
+		if !detachPotSplits(ctx, tx, w, id) {
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		dbError(w, "archivePot.commit", err)

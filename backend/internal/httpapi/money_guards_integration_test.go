@@ -312,3 +312,28 @@ func TestPotKindLockedOnceInUse(t *testing.T) {
 	resp = c.do(http.MethodPut, path, map[string]any{"name": "ZTest Kind Used Renamed", "kind": "normal", "sortOrder": 901})
 	wantStatus(t, c, resp, "rename a pot with history", http.StatusNoContent, "")
 }
+
+// holds money makes that money disappear from view.
+func TestArchivePotRefusedWithBalance(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	ctx := context.Background()
+
+	potID := createTestPot(t, pool, "ZTest Archive Balance", "normal", 900)
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,'adjustment',500,'ZTest',CURRENT_DATE)`, potID); err != nil {
+		t.Fatalf("insert ledger row: %v", err)
+	}
+	path := "/api/pots/" + strconv.FormatInt(potID, 10) + "/archive"
+	wantStatus(t, c, c.do(http.MethodPost, path, nil), "archive pot with a balance", http.StatusConflict, "pot_not_empty")
+	if n := countRows(t, pool, `SELECT count(*) FROM pots WHERE id=$1 AND archived_at IS NULL`, potID); n != 1 {
+		t.Errorf("pot must stay unarchived after the refusal")
+	}
+
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,'withdrawal',-500,'ZTest',CURRENT_DATE)`, potID); err != nil {
+		t.Fatalf("insert withdrawal: %v", err)
+	}
+	wantStatus(t, c, c.do(http.MethodPost, path, nil), "archive empty pot", http.StatusNoContent, "")
+	wantStatus(t, c, c.do(http.MethodPost, path, nil), "unarchive pot", http.StatusNoContent, "")
+}
