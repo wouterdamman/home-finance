@@ -83,7 +83,8 @@ export default function KidSavingsDetail() {
   const [amount, setAmount] = useState<number | string>('')
   const [description, setDescription] = useState('')
   const [entryDate, setEntryDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
-  const [bookInMonth, setBookInMonth] = useState(false)
+  // A withdrawal counts toward a month's surplus only when it is booked into that month, so that is the default.
+  const [bookInMonth, setBookInMonth] = useState(true)
   const [bookPeriodId, setBookPeriodId] = useState<string | null>(null)
   const bookYear = entryDate ? dayjs(entryDate).year() : dayjs().year()
   const { data: bookYearPeriods } = usePeriods(bookYear)
