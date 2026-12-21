@@ -1015,6 +1015,7 @@ func (s *Server) handleCreateIncomeEntry(w http.ResponseWriter, r *http.Request)
 		dbError(w, "createIncomeEntry commit", err)
 		return
 	}
+	s.auditLog(r.Context(), "income_entry.create", "income_entry", id, map[string]any{"periodId": periodID, "sourceId": body.SourceID, "label": body.Label, "amountCents": body.AmountCents})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "sourceId": body.SourceID, "label": body.Label, "amountCents": body.AmountCents, "entryType": "normal", "notes": body.Notes, "sortOrder": body.SortOrder})
 }
 
@@ -1202,6 +1203,7 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		dbError(w, "createBudgetLine commit", err)
 		return
 	}
+	s.auditLog(r.Context(), "budget_line.create", "budget_line", id, map[string]any{"periodId": periodID, "categoryId": body.CategoryID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": tracksTransactions})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": body.CategoryID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": tracksTransactions, "sortOrder": body.SortOrder})
 }
 

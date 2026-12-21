@@ -299,6 +299,7 @@ func (s *Server) handleCreateCategory(w http.ResponseWriter, r *http.Request) {
 		mapDBError(w, "createCategory", err)
 		return
 	}
+	s.auditLog(r.Context(), "category.create", "category", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate, "parentId": body.ParentID})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate, "sortOrder": body.SortOrder, "parentId": body.ParentID, "autofillActual": body.AutofillActual, "savingsPotId": body.SavingsPotID})
 }
 
@@ -481,6 +482,7 @@ func (s *Server) handleCreateIncomeSource(w http.ResponseWriter, r *http.Request
 		mapDBError(w, "createIncomeSource", err)
 		return
 	}
+	s.auditLog(r.Context(), "income_source.create", "income_source", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "includeInTemplate": body.IncludeInTemplate, "sortOrder": body.SortOrder, "autofillActual": body.AutofillActual})
 }
 
@@ -683,6 +685,7 @@ func (s *Server) handleCreatePot(w http.ResponseWriter, r *http.Request) {
 		mapDBError(w, "createPot", err)
 		return
 	}
+	s.auditLog(r.Context(), "pot.create", "pot", id, map[string]any{"name": name, "kind": body.Kind, "targetCents": body.TargetCents, "targetDate": body.TargetDate})
 	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "kind": body.Kind, "sortOrder": body.SortOrder, "targetCents": body.TargetCents, "targetDate": body.TargetDate})
 }
 
