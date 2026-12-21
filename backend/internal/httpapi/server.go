@@ -169,11 +169,6 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.With(requireAdmin).Put("/category-description-presets/{id}", s.handleUpdateCategoryDescriptionPreset)
 			r.With(requireAdmin).Delete("/category-description-presets/{id}", s.handleDeleteCategoryDescriptionPreset)
 
-			// Category aliases (import Details-table header -> parent category)
-			r.Get("/category-aliases", s.handleListCategoryAliases)
-			r.With(requireAdmin).Post("/category-aliases", s.handleCreateCategoryAlias)
-			r.With(requireAdmin).Delete("/category-aliases/{id}", s.handleDeleteCategoryAlias)
-
 			// Income sources
 			r.Get("/income-sources", s.handleListIncomeSources)
 			r.With(requireAdmin).Post("/income-sources", s.handleCreateIncomeSource)

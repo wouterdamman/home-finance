@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	xlsx := flag.String("xlsx", "", "path to Excel file")
+	xlsx := flag.String("xlsx", "", "path to a workbook exported by this app")
 	year := flag.Int("year", 0, "year to import (e.g. 2026)")
 	dsn := flag.String("dsn", os.Getenv("DATABASE_URL"), "postgres DSN")
 	wipe := flag.Bool("wipe", false, "delete existing data for year before import")

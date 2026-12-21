@@ -73,7 +73,7 @@ GET  /api/trends/descriptions?categoryId=&sourceId=&limit=  (limit default 20, m
 GET  /api/export/years/:year?months=1,2,3&lang=en   (whole year if months omitted;
                                  lang=nl for Dutch labels, anything else or omitted = English)      (admin)
 POST /api/import/xlsx          (multipart: file, year, wipe, resetMaster, closeThrough)  (admin)
-                                (legacy Fam_Finance workbook or this app's own export, auto-detected;
+                                (a workbook exported by this app;
                                  wipe/resetMaster need a fresh reauth and are audit-logged)
 
 GET  /api/audit-log?limit=&before=&action=&entityType=&userEmail=&from=&to=     (admin)

@@ -1730,96 +1730,6 @@ paths:
         "500":
           $ref: "#/components/responses/ServerError"
 
-  /api/category-aliases:
-    get:
-      operationId: listCategoryAliases
-      tags: [Categories]
-      summary: Lists category aliases used by the importer to nest a Details-table header under a parent category.
-      responses:
-        "200":
-          description: Category aliases.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/CategoryAlias"
-    post:
-      operationId: createCategoryAlias
-      tags: [Categories]
-      summary: Creates a category alias. Admin only.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                aliasName:
-                  type: string
-                parentCategoryId:
-                  type: integer
-                  format: int64
-              required: [aliasName, parentCategoryId]
-      responses:
-        "201":
-          description: Alias created.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CategoryAlias"
-        "400":
-          description: Empty or over-long aliasName, missing parentCategoryId, or a parent that is itself a child.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: Referenced record not found.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: Alias name already exists.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "413":
-          $ref: "#/components/responses/BodyTooLarge"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
-  /api/category-aliases/{id}:
-    delete:
-      operationId: deleteCategoryAlias
-      tags: [Categories]
-      summary: Deletes a category alias. Admin only.
-      parameters:
-        - $ref: "#/components/parameters/EntityId"
-      responses:
-        "204":
-          description: Alias deleted.
-        "400":
-          description: Invalid id.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          description: Alias not found.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "500":
-          $ref: "#/components/responses/ServerError"
-
   /api/income-sources:
     get:
       operationId: listIncomeSources
@@ -5029,19 +4939,6 @@ components:
           type: [integer, "null"]
           format: int64
       required: [name]
-
-    CategoryAlias:
-      type: object
-      properties:
-        id:
-          type: integer
-          format: int64
-        aliasName:
-          type: string
-        parentCategoryId:
-          type: integer
-          format: int64
-      required: [id, aliasName, parentCategoryId]
 
     IncomeSource:
       type: object

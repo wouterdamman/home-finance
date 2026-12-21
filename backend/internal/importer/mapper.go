@@ -198,10 +198,6 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			if _, exists := potIDs[name]; exists {
 				continue
 			}
-			kind := "normal"
-			if strings.Contains(strings.ToLower(name), "doorlopen") {
-				kind = "carryover"
-			}
 			var id int64
 			err := dbTx.QueryRow(ctx, `SELECT id FROM pots WHERE name=$1`, name).Scan(&id)
 			if err != nil {
@@ -209,8 +205,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 					return nil, fmt.Errorf("lookup pot %q: %w", name, err)
 				}
 				if err := dbTx.QueryRow(ctx,
-					`INSERT INTO pots (name, kind, sort_order) VALUES ($1, $2, $3) RETURNING id`,
-					name, kind, len(potIDs)).Scan(&id); err != nil {
+					`INSERT INTO pots (name, kind, sort_order) VALUES ($1, 'normal', $2) RETURNING id`,
+					name, len(potIDs)).Scan(&id); err != nil {
 					return nil, fmt.Errorf("create pot %q: %w", name, err)
 				}
 			}
@@ -277,26 +273,10 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 					if !errors.Is(err, pgx.ErrNoRows) {
 						return nil, fmt.Errorf("month %d: lookup category %q: %w", monthNum, tx.CategoryLabel, err)
 					}
-					// No exact-name match — check for a known alias (e.g.
-					// "Bunq" -> "Boodschappen") before falling back to
-					// creating a brand-new top-level category.
-					var parentID int64
-					aliasErr := dbTx.QueryRow(ctx, `SELECT parent_category_id FROM category_aliases WHERE alias_name=$1`, tx.CategoryLabel).Scan(&parentID)
-					switch {
-					case aliasErr == nil:
-						if err := dbTx.QueryRow(ctx,
-							`INSERT INTO categories (name, parent_id, default_amount_cents, is_itemized, sort_order) VALUES ($1, $2, 0, true, $3) RETURNING id`,
-							tx.CategoryLabel, parentID, len(catIDs)).Scan(&id); err != nil {
-							return nil, fmt.Errorf("month %d: create child category %q: %w", monthNum, tx.CategoryLabel, err)
-						}
-					case errors.Is(aliasErr, pgx.ErrNoRows):
-						if err := dbTx.QueryRow(ctx,
-							`INSERT INTO categories (name, default_amount_cents, is_itemized, sort_order) VALUES ($1, 0, true, $2) RETURNING id`,
-							tx.CategoryLabel, len(catIDs)).Scan(&id); err != nil {
-							return nil, fmt.Errorf("month %d: create category %q: %w", monthNum, tx.CategoryLabel, err)
-						}
-					default:
-						return nil, fmt.Errorf("month %d: lookup category alias %q: %w", monthNum, tx.CategoryLabel, aliasErr)
+					if err := dbTx.QueryRow(ctx,
+						`INSERT INTO categories (name, default_amount_cents, is_itemized, sort_order) VALUES ($1, 0, true, $2) RETURNING id`,
+						tx.CategoryLabel, len(catIDs)).Scan(&id); err != nil {
+						return nil, fmt.Errorf("month %d: create category %q: %w", monthNum, tx.CategoryLabel, err)
 					}
 				} else {
 					// Mark existing as itemized
@@ -350,7 +330,7 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 			// (transaction_id ON DELETE CASCADE). That is safe only when the sheet
 			// states destinations: the transactions inserted below are recreated
 			// with their links by ledger.SyncTransactionLedger, so the deposits come
-			// back. A legacy sheet cannot restore them, so refuse instead of losing money.
+			// back. A sheet without those columns cannot restore them, so refuse instead of losing money.
 			if !linkSafe[monthNum] {
 				var linked int64
 				if err := dbTx.QueryRow(ctx,
@@ -416,28 +396,14 @@ func Run(ctx context.Context, pool *pgxpool.Pool, sheets []SheetData, opts Impor
 
 		// Budget lines
 		for i, bl := range ov.Lines {
-			// This app's own export carries the line's Type column, so the
-			// sheet states tracks_transactions outright and is authoritative:
-			// the label-matching guess below flipped an untracked line to
-			// tracked the moment any transaction sat under it, after which
-			// its effective amount switched from amount_cents to the
-			// transaction sum and the round trip changed the period's total.
-			// The legacy Fam_Finance layout has no such column, so there the
-			// guess (plus the OR, which keeps a user's per-period toggle from
-			// being silently undone by a sheet carrying no transactions) is
-			// still the best available answer.
+			// The export's Type column states tracks_transactions outright, and
+			// then the sheet is authoritative. A sheet that does not say (an
+			// export from before that column) leaves an existing line's setting
+			// alone and creates a new line as not tracking. Guessing it from a
+			// transaction sharing the line's label flipped lines to tracked and
+			// changed the period's total on a round trip.
 			explicitTracking := bl.TracksTransactions != nil
-			tracksTransactions := false
-			if explicitTracking {
-				tracksTransactions = *bl.TracksTransactions
-			} else {
-				for _, tx := range details[monthNum] {
-					if strings.EqualFold(tx.CategoryLabel, bl.Label) {
-						tracksTransactions = true
-						break
-					}
-				}
-			}
+			tracksTransactions := explicitTracking && *bl.TracksTransactions
 			if _, err := dbTx.Exec(ctx,
 				`INSERT INTO budget_lines (period_id, category_id, label, amount_cents, tracks_transactions, sort_order)
 				 VALUES ($1, $2, $3, $4, $5, $6)
@@ -1081,7 +1047,7 @@ func periodMonths(ctx context.Context, dbTx dbtx, year int, query string) ([]int
 var resetCountTables = []string{
 	"periods", "income_entries", "income_transactions", "budget_lines",
 	"transactions", "pot_splits", "pot_ledger", "pots", "categories",
-	"income_sources", "category_aliases", "category_description_presets",
+	"income_sources", "category_description_presets",
 	"income_source_description_presets",
 }
 

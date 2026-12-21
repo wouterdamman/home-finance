@@ -235,12 +235,6 @@ func wipeExisting(ctx context.Context, tx pgx.Tx) error {
 	); err != nil {
 		return fmt.Errorf("delete kids: %w", err)
 	}
-	if _, err := tx.Exec(ctx,
-		`DELETE FROM category_aliases WHERE alias_name = ANY($1)`,
-		categoryAliasNames(),
-	); err != nil {
-		return fmt.Errorf("delete category_aliases: %w", err)
-	}
 	// Guarded by NOT EXISTS: a same-named row this tool doesn't own (e.g. a
 	// real category called "Groceries" from an actual year's import)
 	// must survive if anything other than what we just deleted still
@@ -259,8 +253,7 @@ func wipeExisting(ctx context.Context, tx pgx.Tx) error {
 	categoryDeleteSQL := `DELETE FROM categories c WHERE c.name = ANY($1)
 		AND NOT EXISTS (SELECT 1 FROM budget_lines WHERE category_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM transactions WHERE category_id = c.id)
-		AND NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id = c.id)
-		AND NOT EXISTS (SELECT 1 FROM category_aliases WHERE parent_category_id = c.id)`
+		AND NOT EXISTS (SELECT 1 FROM categories child WHERE child.parent_id = c.id)`
 	if _, err := tx.Exec(ctx, categoryDeleteSQL, childCats); err != nil {
 		return fmt.Errorf("delete child categories: %w", err)
 	}
@@ -297,10 +290,6 @@ func incomeSourceNames() []string {
 		names[i] = s.name
 	}
 	return names
-}
-
-func categoryAliasNames() []string {
-	return []string{"Online Bank", "Main Street Delivery"}
 }
 
 // categoryNamesByTier splits categorySpecs() into children (non-empty

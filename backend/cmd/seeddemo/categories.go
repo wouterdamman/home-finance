@@ -67,8 +67,7 @@ func categorySpecs() []categorySpec {
 }
 
 // seedCategories inserts all categories (parent before child, so parent_id
-// is known) plus a couple of category_aliases rows nesting an import-style
-// header under the "Groceries" parent.
+// is known).
 func (s *seeder) seedCategories() error {
 	s.categoryID = make(map[string]int64)
 	s.catSpecs = categorySpecs()
@@ -111,20 +110,5 @@ func (s *seeder) seedCategories() error {
 		order++
 	}
 
-	aliases := []struct {
-		alias  string
-		parent string
-	}{
-		{"Online Bank", "Groceries"},
-		{"Main Street Delivery", "Groceries"},
-	}
-	for _, a := range aliases {
-		if _, err := s.tx.Exec(s.ctx,
-			`INSERT INTO category_aliases (alias_name, parent_category_id) VALUES ($1,$2)`,
-			a.alias, s.categoryID[a.parent],
-		); err != nil {
-			return fmt.Errorf("insert category_alias %q: %w", a.alias, err)
-		}
-	}
 	return nil
 }

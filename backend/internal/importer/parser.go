@@ -12,10 +12,6 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-var sheetRe = regexp.MustCompile(`(?i)^(\d+)[-\s]+(\d{2})[-\s]+(overview|details)$`)
-
-var sheetKindNormalize = map[string]string{"overview": "Overview", "details": "Details"}
-
 // openOpts bounds what excelize inflates from an uploaded workbook. Its
 // default UnzipSizeLimit is ~16GB and readFile pre-allocates an entry's
 // *declared* uncompressed size, so a 15MB upload declaring a 15GB entry would
@@ -45,7 +41,7 @@ type SheetData struct {
 	Withdrawals []WithdrawalRow
 	// HasLinkColumns is set when the sheet's transactions header carries the
 	// savings-pot and kid columns, i.e. it states every transaction's destination.
-	// The legacy layout and exports from before those columns never set it.
+	// Exports from before those columns never set it.
 	HasLinkColumns bool
 	// HasWithdrawalSection is set when the sheet has a savings-withdrawals
 	// section, even an empty one. When it is false the sheet says nothing about
@@ -65,12 +61,10 @@ type IncomeRow struct {
 type BudgetLineRow struct {
 	Label       string
 	AmountCents int64
-	// TracksTransactions carries the export format's Type column
-	// (Vast/Boekingen) so a reimport restores the period's own
-	// tracks_transactions value instead of inferring it from whether some
-	// transaction happens to share the line's label. nil means the sheet
-	// didn't say — the legacy Fam_Finance layout has no such column — and
-	// mapper.Run then falls back to label matching.
+	// TracksTransactions carries the export's Type column (Vast/Boekingen),
+	// so a reimport restores the period's own tracks_transactions value. nil
+	// means the sheet did not say; mapper.Run then leaves an existing line's
+	// setting alone and creates a new line as not tracking.
 	TracksTransactions *bool
 }
 
@@ -83,10 +77,8 @@ type TxRow struct {
 	CategoryLabel string
 	AmountCents   int64
 	Description   string
-	// Date is the transaction date in YYYY-MM-DD form. Only the export-format
-	// parser populates it — the legacy Fam_Finance layout never carried a
-	// per-transaction date, so mapper.Run() falls back to day 1 of the month
-	// when it's empty.
+	// Date is the transaction date in YYYY-MM-DD form. mapper.Run() falls back
+	// to day 1 of the month when it is empty.
 	Date string
 	// Status is "paid" or "expected" as the export's Status column says. Empty
 	// when the sheet has no Status column (an older export): the mapper then
@@ -102,7 +94,7 @@ type TxRow struct {
 }
 
 // IncomeTxRow is one line item of an itemized income source, the income-side
-// mirror of TxRow. Only this app's own export carries them.
+// mirror of TxRow.
 type IncomeTxRow struct {
 	SourceLabel string
 	AmountCents int64
@@ -128,48 +120,6 @@ type WithdrawalRow struct {
 	AmountCents int64
 }
 
-func ParseXLSX(path string) ([]SheetData, []string, error) {
-	f, err := openWorkbook(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer f.Close()
-	return parseLegacyWorkbook(f)
-}
-
-func parseLegacyWorkbook(f *excelize.File) ([]SheetData, []string, error) {
-	var sheets []SheetData
-	var skipped []string
-	for _, sheet := range f.GetSheetList() {
-		m := sheetRe.FindStringSubmatch(sheet)
-		if m == nil {
-			skipped = append(skipped, sheet)
-			continue
-		}
-		monthNum, _ := strconv.Atoi(m[1])
-		year, _ := strconv.Atoi(m[2])
-		if year < 100 {
-			year += 2000
-		}
-		kind := sheetKindNormalize[strings.ToLower(m[3])]
-
-		sd := SheetData{Year: year, Month: monthNum, Kind: kind}
-		switch kind {
-		case "Overview":
-			sd.Incomes, sd.Lines, sd.Splits, sd.Problems = parseOverview(f, sheet)
-		case "Details":
-			sd.Txs, sd.Problems = parseDetails(f, sheet)
-		}
-		sheets = append(sheets, sd)
-	}
-	return sheets, skipped, nil
-}
-
-func cell(f *excelize.File, sheet, col string, row int) string {
-	v, _ := f.GetCellValue(sheet, fmt.Sprintf("%s%d", col, row), excelize.Options{RawCellValue: true})
-	return strings.TrimSpace(v)
-}
-
 // isCarryoverLabel reports whether an income label is one of the
 // "Doorlopen maand <maand>" entries that closing a period generates ("Carryover
 // from <month>" is accepted too: the UI shows that wording and older demo data
@@ -179,154 +129,6 @@ func cell(f *excelize.File, sheet, col string, row int) string {
 func isCarryoverLabel(label string) bool {
 	l := strings.ToLower(strings.TrimSpace(label))
 	return strings.HasPrefix(l, "doorlopen maand") || strings.HasPrefix(l, "carryover from")
-}
-
-func parseOverview(f *excelize.File, sheet string) ([]IncomeRow, []BudgetLineRow, []SplitRow, []string) {
-	var incomes []IncomeRow
-	var lines []BudgetLineRow
-	var splits []SplitRow
-	var problems []string
-
-	// A legacy sheet is a fixed-column scan over rows that are mostly not data,
-	// so an unreadable cell is normal and stays silent; only a value the app
-	// cannot store is worth reporting.
-	report := func(col string, row int, err error) {
-		if errors.Is(err, errAmountRange) {
-			problems = append(problems, fmt.Sprintf("%s!%s%d: %v", sheet, col, row, err))
-		}
-	}
-
-	incomeDone := false
-	for row := 2; row <= 60; row++ {
-		a := cell(f, sheet, "A", row)
-		b := cell(f, sheet, "B", row)
-		c := cell(f, sheet, "C", row)
-		d := cell(f, sheet, "D", row)
-		h := cell(f, sheet, "H", row)
-		ii := cell(f, sheet, "I", row)
-
-		// ── Income: col A = label, col B = value ──────────────────
-		if !incomeDone {
-			if strings.Contains(strings.ToLower(a), "totale inkomsten") {
-				incomeDone = true
-			} else if a != "" && b != "" {
-				label := strings.TrimSpace(a)
-				if !isCarryoverLabel(label) {
-					cents, err := parseCents(b)
-					switch {
-					case err != nil:
-						report("B", row, err)
-					case cents > 0:
-						incomes = append(incomes, IncomeRow{Label: label, AmountCents: cents})
-					}
-				}
-			}
-		}
-
-		// ── Budget lines: col C = value, col D = label ────────────
-		if c != "" && d != "" {
-			dl := strings.ToLower(d)
-			if !strings.Contains(dl, "totaal af") && !strings.Contains(dl, "totaal over") {
-				cents, err := parseCents(c)
-				switch {
-				case err != nil:
-					report("C", row, err)
-				case cents > 0:
-					lines = append(lines, BudgetLineRow{Label: strings.TrimSpace(d), AmountCents: cents})
-				}
-			}
-		}
-
-		// ── Pot splits: col H = fraction (0-1), col I = pot name ──
-		if h != "" && ii != "" {
-			name := strings.TrimSpace(ii)
-			if !strings.EqualFold(name, "totaal") {
-				pct := parseFloat(h)
-				switch {
-				case math.IsNaN(pct) || math.IsInf(pct, 0):
-					problems = append(problems, fmt.Sprintf("%s!H%d: pot split percentage %q is not a finite number", sheet, row, h))
-				case pct > 0:
-					splits = append(splits, SplitRow{
-						PotName:    normalizePotName(name),
-						Percentage: pct * 100,
-					})
-				}
-			}
-		}
-	}
-	return incomes, lines, splits, problems
-}
-
-func parseDetails(f *excelize.File, sheet string) ([]TxRow, []string) {
-	type catDef struct {
-		name    string
-		valCol  string
-		descCol string
-	}
-
-	// Row 1: category headers at odd column positions (A, C, E, G, ...)
-	var cats []catDef
-	for colNum := 1; colNum <= 30; colNum += 2 {
-		colName, err := excelize.ColumnNumberToName(colNum)
-		if err != nil {
-			break
-		}
-		nextColName, _ := excelize.ColumnNumberToName(colNum + 1)
-		header := cell(f, sheet, colName, 1)
-		if header == "" {
-			break
-		}
-		cats = append(cats, catDef{
-			name:    strings.TrimSpace(header),
-			valCol:  colName,
-			descCol: nextColName,
-		})
-	}
-
-	var txs []TxRow
-	var problems []string
-	for _, cat := range cats {
-		for row := 2; row <= 300; row++ {
-			valStr := cell(f, sheet, cat.valCol, row)
-			descStr := cell(f, sheet, cat.descCol, row)
-			if strings.EqualFold(strings.TrimSpace(descStr), "totaal") {
-				break
-			}
-			if valStr == "" {
-				continue
-			}
-			cents, err := parseCents(valStr)
-			if err != nil {
-				if errors.Is(err, errAmountRange) {
-					problems = append(problems, fmt.Sprintf("%s!%s%d: %v", sheet, cat.valCol, row, err))
-				}
-				continue
-			}
-			if cents > 0 {
-				desc := strings.TrimSpace(descStr)
-				if desc == "" {
-					desc = cat.name
-				}
-				txs = append(txs, TxRow{
-					CategoryLabel: cat.name,
-					AmountCents:   cents,
-					Description:   desc,
-				})
-			}
-		}
-	}
-	return txs, problems
-}
-
-func normalizePotName(name string) string {
-	// "Doorlopen (speling 2.5%)" → "Doorlopen"
-	// "Trouwen * -720" → "Trouwen"
-	for _, sep := range []string{" (", " *", " -"} {
-		if idx := strings.Index(name, sep); idx > 0 {
-			name = name[:idx]
-		}
-	}
-	return strings.TrimSpace(name)
 }
 
 // maxImportAmountCents mirrors httpapi.maxAmountCents (1,000,000.00 in the
@@ -406,10 +208,4 @@ func parseCents(s string) (int64, error) {
 		cents = -cents
 	}
 	return int64(cents), nil
-}
-
-func parseFloat(s string) float64 {
-	s = strings.TrimSpace(s)
-	f, _ := strconv.ParseFloat(s, 64)
-	return f
 }

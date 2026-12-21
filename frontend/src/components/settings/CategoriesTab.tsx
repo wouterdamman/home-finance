@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { ActionIcon, Badge, Button, Divider, Group, NumberInput, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
-import { modals } from '@mantine/modals'
+import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
+import { IconPlus, IconSearch, IconX } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import {
   useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory,
-  useCategoryAliases, useCreateCategoryAlias, useDeleteCategoryAlias, usePots,
+  usePots,
 } from '../../api/hooks/useSettings'
 import MoneyText from '../MoneyText'
 import EmptyState from '../EmptyState'
@@ -361,75 +360,6 @@ export default function CategoriesTab() {
       </Table>
       </Table.ScrollContainer>
       {addForm}
-
-      <CategoryAliasSection categories={data ?? []} />
-    </Stack>
-  )
-}
-
-function CategoryAliasSection({ categories }: { categories: { id: number; name: string; parentId?: number }[] }) {
-  const { t } = useTranslation()
-  const { data: aliases } = useCategoryAliases()
-  const createAlias = useCreateCategoryAlias()
-  const deleteAlias = useDeleteCategoryAlias()
-  const [aliasName, setAliasName] = useState('')
-  const [aliasParentId, setAliasParentId] = useState<string | null>(null)
-
-  const parentOptions = useMemo(
-    () => categories.filter(c => !c.parentId).map(c => ({ value: String(c.id), label: c.name })),
-    [categories]
-  )
-  const categoryName = (id: number) => categories.find(c => c.id === id)?.name ?? `#${id}`
-
-  const confirmDelete = (id: number) => modals.openConfirmModal({
-    title: t('common.delete'),
-    children: <Text size="sm">{t('common.confirm')}</Text>,
-    labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
-    confirmProps: { color: 'red' },
-    onConfirm: () => deleteAlias.mutate(id),
-  })
-
-  return (
-    <Stack gap="sm" mt="lg">
-      <Divider label={t('settings.categoryAliases')} />
-      <Text size="sm" c="dimmed">{t('settings.categoryAliasesHint')}</Text>
-
-      {aliases?.length === 0 && <EmptyState message={t('settings.noAliases')} />}
-      {aliases?.map(a => (
-        <Group key={a.id} justify="space-between" wrap="nowrap">
-          <Text size="sm">{a.aliasName} → {categoryName(a.parentCategoryId)}</Text>
-          <ActionIcon variant="subtle" color="red" aria-label={t('common.delete')} onClick={() => confirmDelete(a.id)}>
-            <IconTrash size={16} />
-          </ActionIcon>
-        </Group>
-      ))}
-
-      <Group align="flex-end" wrap="wrap">
-        <TextInput
-          label={t('settings.aliasName')}
-          value={aliasName}
-          onChange={e => setAliasName(e.target.value)}
-          w={200}
-        />
-        <Select
-          label={t('settings.parentCategory')}
-          data={parentOptions}
-          value={aliasParentId}
-          onChange={setAliasParentId}
-          w={200}
-        />
-        <Button
-          disabled={!aliasName || !aliasParentId}
-          loading={createAlias.isPending}
-          onClick={() => {
-            createAlias.mutate({ aliasName, parentCategoryId: Number(aliasParentId) }, {
-              onSuccess: () => { setAliasName(''); setAliasParentId(null) }
-            })
-          }}
-        >
-          {t('common.add')}
-        </Button>
-      </Group>
     </Stack>
   )
 }

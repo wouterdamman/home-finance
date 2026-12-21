@@ -33,12 +33,6 @@ export interface Category {
   isExternalSavings?: boolean
 }
 
-export interface CategoryAlias {
-  id: number
-  aliasName: string
-  parentCategoryId: number
-}
-
 export interface IncomeSource {
   id: number
   name: string
@@ -94,30 +88,6 @@ export function useUpdateSavingsSettings() {
     mutationFn: (body: { savingsCategoryId: number | null; externalSavingsCategoryId: number | null }) =>
       api.put('/api/savings-settings', body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
-  })
-}
-
-export function useCategoryAliases() {
-  return useQuery<CategoryAlias[]>({
-    queryKey: ['category-aliases'],
-    queryFn: () => api.get<CategoryAlias[]>('/api/category-aliases'),
-  })
-}
-
-export function useCreateCategoryAlias() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { aliasName: string; parentCategoryId: number }) =>
-      api.post('/api/category-aliases', body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['category-aliases'] }); showSaved() },
-  })
-}
-
-export function useDeleteCategoryAlias() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: number) => api.delete(`/api/category-aliases/${id}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['category-aliases'] }); showSaved() },
   })
 }
 
