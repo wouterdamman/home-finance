@@ -27,6 +27,7 @@ POST /api/years/:year/unlock                    (admin, reauth)
 GET  /api/periods?year=
 POST /api/periods
 GET  /api/periods/:id/overview
+POST /api/periods/:id/reconcile (multipart file: ING CSV export; compares only, stores nothing)
 POST /api/periods/:id/close                     (admin; 409 expected_transactions while expected rows remain)
 POST /api/periods/:id/reopen                    (admin)
 DEL  /api/periods/:id                           (admin, reauth)
