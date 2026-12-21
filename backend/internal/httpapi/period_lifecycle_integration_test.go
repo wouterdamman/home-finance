@@ -359,13 +359,13 @@ func TestClosePeriodGuards(t *testing.T) {
 			deleteTestPeriod(t, c, id)
 		}()
 
-		resp := c.do(http.MethodPost, "/api/periods/"+strconv.FormatInt(nextID, 10)+"/close", nil)
-		if resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("close next period: want 204, got %d", resp.StatusCode)
+		// Months close in order, so the API no longer produces "next closed,
+		// this one open" by itself; older data and imports can still hold it.
+		if _, err := pool.Exec(context.Background(), `UPDATE periods SET status='closed', closed_at=now() WHERE id=$1`, nextID); err != nil {
+			t.Fatalf("simulate closed next period: %v", err)
 		}
-		resp.Body.Close()
 
-		resp = c.do(http.MethodPost, "/api/periods/"+strconv.FormatInt(id, 10)+"/close", nil)
+		resp := c.do(http.MethodPost, "/api/periods/"+strconv.FormatInt(id, 10)+"/close", nil)
 		if resp.StatusCode != http.StatusConflict {
 			t.Errorf("close with next period closed: want 409, got %d", resp.StatusCode)
 		}

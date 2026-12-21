@@ -275,3 +275,21 @@ func TestLinkedTransactionNeedsTrackingLine(t *testing.T) {
 		t.Errorf("pot ledger rows after the refused settle: want 1, got %d", n)
 	}
 }
+
+// carryover would have to land in a month that is already closed.
+func TestCloseRefusedWhilePreviousMonthOpen(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	const year = 2032
+	wipeTestYear(t, pool, year)
+
+	marchID := createTestPeriod(t, c, year, 3)
+	aprilID := createTestPeriod(t, c, year, 4)
+
+	wantStatus(t, c, closePeriod(t, c, aprilID), "close April before March", http.StatusConflict, "previous_period_open")
+	if got := periodStatus(t, pool, aprilID); got != "open" {
+		t.Errorf("April status after refused close: want open, got %s", got)
+	}
+	wantStatus(t, c, closePeriod(t, c, marchID), "close March", http.StatusNoContent, "")
+	wantStatus(t, c, closePeriod(t, c, aprilID), "close April after March", http.StatusNoContent, "")
+}
