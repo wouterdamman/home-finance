@@ -6,7 +6,7 @@ import {
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../components/DateInput'
 import { IconTrash, IconPencil, IconCheck, IconX, IconCircleCheck, IconArrowBackUp } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import EmptyState from '../components/EmptyState'

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Badge, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../DateInput'
 import { useDebouncedValue, useMediaQuery } from '@mantine/hooks'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'

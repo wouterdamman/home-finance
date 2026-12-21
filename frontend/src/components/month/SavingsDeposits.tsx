@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ActionIcon, Button, Checkbox, Group, NumberInput, Paper, SegmentedControl, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../DateInput'
 import { modals } from '@mantine/modals'
 import { notifications } from '@mantine/notifications'
 import { IconCircleCheck, IconPlus, IconRepeat, IconTrash } from '@tabler/icons-react'

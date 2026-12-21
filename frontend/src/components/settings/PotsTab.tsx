@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../DateInput'
 import { useMediaQuery } from '@mantine/hooks'
 import { notifications } from '@mantine/notifications'
 import { IconPlus, IconSearch, IconX } from '@tabler/icons-react'
