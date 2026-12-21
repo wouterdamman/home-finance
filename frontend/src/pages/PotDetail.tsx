@@ -22,6 +22,7 @@ import { getErrorMessage } from '../api/client'
 import { notifications } from '@mantine/notifications'
 import HeroStat from '../components/mobile/HeroStat'
 import LinkedEntryBadge from '../components/LinkedEntryBadge'
+import BalanceWarning from '../components/BalanceWarning'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import { useChartPalette } from '../contexts/ChartPaletteContext'
@@ -126,6 +127,15 @@ export default function PotDetail() {
     domain: [chartTicks[0], chartTicks[chartTicks.length - 1]] as [number, number],
   }
   const chartXAxisProps = { interval: Math.max(0, Math.ceil(chartData.length / 6) - 1) }
+
+  const withdrawalNotes = entryType === 'withdrawal' && (
+    <>
+      {bookInMonth && bookPeriodOptions.length === 0 && (
+        <Text size="xs" c="dimmed">{t('pots.noOpenMonth', { year: bookYear })}</Text>
+      )}
+      <BalanceWarning amountCents={parseCents(amount)} balanceCents={currentBalance} />
+    </>
+  )
 
   const handleAdd = () => {
     if (!entryType || bookBlocked) return
@@ -305,6 +315,7 @@ export default function PotDetail() {
             hideControls
             placeholder="0,00"
           />
+          {withdrawalNotes}
           <Button loading={createEntry.isPending} disabled={bookBlocked} onClick={handleAdd}>{t('pots.book')}</Button>
         </BottomSheet>
 
@@ -414,6 +425,7 @@ export default function PotDetail() {
             {bookInMonth && (
               <Select label={t('pots.bookMonth')} data={bookPeriodOptions} value={selectedBookPeriodId} onChange={setBookPeriodId} allowDeselect={false} w={160} />
             )}
+            {withdrawalNotes}
           </Group>
         )}
 

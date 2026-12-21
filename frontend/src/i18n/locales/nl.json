@@ -291,6 +291,8 @@
     "bookInMonth": "Boeken in maand",
     "bookedIn": "Geboekt in {{month}}",
     "bookMonth": "Maand",
+    "exceedsBalance": "Dit is meer dan het huidige saldo ({{balance}}).",
+    "noOpenMonth": "Geen open maand in {{year}}. Zet dit uit om de opname zonder maand te boeken.",
     "linkedEntry": "Via maand {{month}}"
   },
   "kids": {

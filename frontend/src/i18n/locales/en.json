@@ -291,6 +291,8 @@
     "bookInMonth": "Book in month",
     "bookedIn": "Booked in {{month}}",
     "bookMonth": "Month",
+    "exceedsBalance": "This is more than the current balance ({{balance}}).",
+    "noOpenMonth": "No open month in {{year}}. Turn this off to book the withdrawal without a month.",
     "linkedEntry": "Via month {{month}}"
   },
   "kids": {

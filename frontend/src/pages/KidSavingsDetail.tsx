@@ -17,6 +17,7 @@ import {
 } from '../api/hooks/useSettings'
 import { usePeriods } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
+import BalanceWarning from '../components/BalanceWarning'
 import MoneyText from '../components/MoneyText'
 import EmptyState from '../components/EmptyState'
 import { parseToCents, formatCents, formatCentsCompact } from '../lib/money'
@@ -122,6 +123,15 @@ export default function KidSavingsDetail() {
   const bookingPeriodId = bookingActive && selectedBookPeriodId ? Number(selectedBookPeriodId) : undefined
   const bookBlocked = bookingActive && bookingPeriodId === undefined
   const changeEntryDate = (v: string | null) => { setEntryDate(v); setBookPeriodId(null) }
+
+  const withdrawalNotes = entryType === 'withdrawal' && (
+    <>
+      {bookInMonth && bookPeriodOptions.length === 0 && (
+        <Text size="xs" c="dimmed">{t('pots.noOpenMonth', { year: bookYear })}</Text>
+      )}
+      <BalanceWarning amountCents={parseCents(amount)} balanceCents={owner === 'theirs' ? balance.theirsCents : balance.oursCents} />
+    </>
+  )
 
   const bookingControls = (
     <>
@@ -371,6 +381,7 @@ export default function KidSavingsDetail() {
             hideControls
             placeholder="0,00"
           />
+          {withdrawalNotes}
           <Button loading={createEntry.isPending} disabled={bookBlocked} onClick={handleAdd}>{t('kids.book')}</Button>
         </BottomSheet>
 
@@ -494,6 +505,7 @@ export default function KidSavingsDetail() {
             {bookInMonth && (
               <Select label={t('pots.bookMonth')} data={bookPeriodOptions} value={selectedBookPeriodId} onChange={setBookPeriodId} allowDeselect={false} w={160} />
             )}
+            {withdrawalNotes}
           </Group>
         )}
 
