@@ -1548,6 +1548,10 @@ func destinationRefusal(w http.ResponseWriter, err error) bool {
 		Error(w, http.StatusBadRequest, "invalid_destination", de.Message)
 		return true
 	}
+	if errors.Is(err, ledger.ErrLineNotTracked) {
+		Error(w, http.StatusConflict, "line_not_tracked", err.Error())
+		return true
+	}
 	return false
 }
 
@@ -2099,6 +2103,9 @@ func settleDestination(ctx context.Context, dbTx pgx.Tx, txID int64) (*ledger.De
 		return nil, nil, err
 	}
 	if _, err := ledger.SyncTransactionLedger(ctx, dbTx, txID); err != nil {
+		if errors.Is(err, ledger.ErrLineNotTracked) {
+			return nil, &statusChangeError{http.StatusConflict, "line_not_tracked", err.Error()}, nil
+		}
 		return nil, nil, err
 	}
 	return dest, nil, nil

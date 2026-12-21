@@ -219,3 +219,59 @@ func TestCarryoverIncomeEntryIsReadOnly(t *testing.T) {
 		t.Errorf("carryover entry rows after refused delete: want 1, got %d", n)
 	}
 }
+
+// so the pot would grow out of nothing.
+func TestLinkedTransactionNeedsTrackingLine(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	ctx := context.Background()
+	const year = 2031
+	wipeTestYear(t, pool, year)
+
+	catID := createTestCategory(t, c, pool, "ZTest Linked 2031", false)
+	potID := createTestPot(t, pool, "ZTest Linked Pot 2031", "normal", 900)
+	// Runs before the pot's own cleanup, which the transactions would block.
+	t.Cleanup(func() { pool.Exec(ctx, `DELETE FROM transactions WHERE dest_pot_id=$1`, potID) })
+	periodID := createTestPeriod(t, c, year, 2)
+	create := func() *http.Response {
+		return c.do(http.MethodPost, periodPath(periodID, "/transactions"), map[string]any{
+			"categoryId": catID, "amountCents": 2500, "description": "ZTest deposit", "txDate": "2031-02-10",
+			"status": "paid", "destination": map[string]any{"potId": potID},
+		})
+	}
+	potRows := func() int {
+		return countRows(t, pool, `SELECT count(*) FROM pot_ledger WHERE pot_id=$1`, potID)
+	}
+
+	wantStatus(t, c, create(), "linked transaction without a line", http.StatusConflict, "line_not_tracked")
+	wantStatus(t, c, createBudgetLine(c, periodID, catID), "budget line", http.StatusCreated, "")
+	wantStatus(t, c, create(), "linked transaction on a fixed-amount line", http.StatusConflict, "line_not_tracked")
+	if n := potRows(); n != 0 {
+		t.Errorf("pot ledger rows after refused transactions: want 0, got %d", n)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE budget_lines SET tracks_transactions=true WHERE period_id=$1 AND category_id=$2`, periodID, catID); err != nil {
+		t.Fatalf("track line: %v", err)
+	}
+	wantStatus(t, c, create(), "linked transaction on a tracking line", http.StatusCreated, "")
+	if n := potRows(); n != 1 {
+		t.Errorf("pot ledger rows after the accepted transaction: want 1, got %d", n)
+	}
+
+	// Settling an expected transaction books the deposit too, so it goes
+	// through the same check.
+	var expectedID int64
+	if err := pool.QueryRow(ctx,
+		`INSERT INTO transactions (period_id,category_id,amount_cents,description,tx_date,status,dest_pot_id) VALUES ($1,$2,100,'ZTest expected','2031-02-01','expected',$3) RETURNING id`,
+		periodID, catID, potID).Scan(&expectedID); err != nil {
+		t.Fatalf("insert expected transaction: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE budget_lines SET tracks_transactions=false WHERE period_id=$1 AND category_id=$2`, periodID, catID); err != nil {
+		t.Fatalf("untrack line: %v", err)
+	}
+	resp := c.do(http.MethodPost, "/api/transactions/"+strconv.FormatInt(expectedID, 10)+"/mark-paid", map[string]any{"txDate": "2031-02-11"})
+	wantStatus(t, c, resp, "settle a linked transaction on a fixed-amount line", http.StatusConflict, "line_not_tracked")
+	if n := potRows(); n != 1 {
+		t.Errorf("pot ledger rows after the refused settle: want 1, got %d", n)
+	}
+}

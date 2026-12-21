@@ -22,6 +22,7 @@ func TestDeletePeriodRefusesCascadeIntoLockedYear(t *testing.T) {
 	cat := txStatusCategory(t, c, pool, "ZTest Cascade Cat 2070", true, false, false)
 	wipeTestYear(t, pool, 2070, 2092)
 	periodID := createTestPeriod(t, c, 2070, 6)
+	slTrackingLine(t, c, periodID, cat)
 
 	out := slCreateTx(t, c, periodID, map[string]any{
 		"categoryId": cat, "amountCents": 900, "description": "ZTest Cascade Paid",
