@@ -3,11 +3,13 @@ package auth
 import (
 	"context"
 	"encoding/gob"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -86,8 +88,14 @@ func (s *pgxStore) Find(token string) ([]byte, bool, error) {
 	err := s.pool.QueryRow(ctx,
 		`SELECT data, expiry FROM sessions WHERE token = $1`, token).
 		Scan(&data, &expiry)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
+	}
+	if err != nil {
+		// Only a missing row means "no session". Reporting a failed lookup the
+		// same way answered 401 during a database blip, and the frontend then
+		// sent a signed-in user to the login page in the middle of their work.
+		return nil, false, err
 	}
 	if expiry.Before(time.Now()) {
 		return nil, false, nil
