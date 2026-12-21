@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0](https://github.com/wouterdamman/home-finance/compare/v3.2.0...v3.3.0) (2026-12-21)
+
+
+### Features
+
+* fixed budget lines are expected until marked paid ([#334](https://github.com/wouterdamman/home-finance/issues/334)) ([ada266a](https://github.com/wouterdamman/home-finance/commit/ada266a6faf8990d3ca7079bafa05ee3184ce7bd))
+
 ## [3.2.0](https://github.com/wouterdamman/home-finance/compare/v3.1.0...v3.2.0) (2026-12-21)
 
 
