@@ -17,7 +17,7 @@ import type { CreateSavingsWithdrawalInput } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
 import { useUpdateIncome, useDeleteIncome, useCreateIncome } from '../api/hooks/useIncomes'
 import { useReplaceSplits } from '../api/hooks/useSplits'
-import { useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteKidLedgerEntry, useKids } from '../api/hooks/useSettings'
+import { useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteKidLedgerEntry, useKids, usePotBalances, useKidBalances } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
@@ -27,6 +27,7 @@ import { defaultEntryDate } from '../lib/defaultEntryDate'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import SavingsDeposits from '../components/month/SavingsDeposits'
+import BalanceWarning from '../components/BalanceWarning'
 
 const MONTH_NL = ['','Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December']
 const MONTH_EN = ['','January','February','March','April','May','June','July','August','September','October','November','December']
@@ -139,6 +140,8 @@ export default function MonthOverview() {
   const { data: incomeSources } = useIncomeSources()
   const { data: potsList } = usePots()
   const { data: kidsList } = useKids()
+  const { data: potBalances } = usePotBalances()
+  const { data: kidBalances } = useKidBalances()
   const [newSplitPotId, setNewSplitPotId] = useState<string | null>(null)
   // 'pot:<id>' or 'kid:<id>'; null means "first available source".
   const [wdSource, setWdSource] = useState<string | null>(null)
@@ -215,6 +218,11 @@ export default function MonthOverview() {
   const defaultWdDate = defaultEntryDate(y, m)
   const withdrawalDate = wdDate ?? defaultWdDate
   const canAddWithdrawal = !!selectedWdSource && parseCents(wdAmount) > 0 && !!withdrawalDate
+  const wdKidBalance = selectedWdSource?.kind === 'kid' ? kidBalances?.find(b => b.kidId === selectedWdSource.id) : undefined
+  const wdBalanceCents = selectedWdSource?.kind === 'kid'
+    ? (wdKidBalance && (wdOwner === 'theirs' ? wdKidBalance.theirsCents : wdKidBalance.oursCents))
+    : potBalances?.find(b => b.potId === selectedWdSource?.id)?.balanceCents
+  const withdrawalWarning = <BalanceWarning amountCents={parseCents(wdAmount)} balanceCents={wdBalanceCents} />
 
   const savingsDepositsCard = (
     <SavingsDeposits
@@ -744,6 +752,7 @@ export default function MonthOverview() {
           <DateInput label={t('common.date')} value={withdrawalDate} onChange={setWdDate} valueFormat="DD-MM-YYYY" />
           <TextInput label={t('pots.description')} value={wdDescription} onChange={(e) => setWdDescription(e.target.value)} />
           <NumberInput label={t('common.amount')} value={wdAmount} onChange={setWdAmount} decimalSeparator="," decimalScale={2} prefix="€ " hideControls placeholder="0,00" />
+          {withdrawalWarning}
           <Button disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('common.add')}</Button>
         </BottomSheet>
 
@@ -1181,6 +1190,7 @@ export default function MonthOverview() {
             <Button size="sm" disabled={!canAddWithdrawal} loading={createWithdrawal.isPending} onClick={handleAddWithdrawal}>{t('month.addWithdrawal')}</Button>
           </Group>
         )}
+        {!isClosed && withdrawalWarning}
       </Paper>
 
       {/* Surplus banner */}
