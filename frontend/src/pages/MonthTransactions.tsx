@@ -18,6 +18,7 @@ import { useCategories, usePots, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
+import { defaultEntryDate } from '../lib/defaultEntryDate'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import TxStatusBadge, { isExpected } from '../components/TxStatusBadge'
@@ -93,6 +94,7 @@ export default function MonthTransactions() {
             <Tabs.Panel key={bl.id} value={String(bl.categoryId)} pt="md">
               <CategoryTab
                 periodId={periodId}
+                defaultDate={defaultEntryDate(y, m)}
                 categoryId={bl.categoryId}
                 isClosed={isClosed}
               />
@@ -104,7 +106,7 @@ export default function MonthTransactions() {
   )
 }
 
-function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; categoryId: number; isClosed: boolean }) {
+function CategoryTab({ periodId, categoryId, isClosed, defaultDate }: { periodId: number; categoryId: number; isClosed: boolean; defaultDate: string }) {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 47.99em)', undefined, { getInitialValueInEffect: false })
   const { data: txs, isLoading } = useTransactions(periodId, categoryId)
@@ -121,7 +123,7 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
 
   const [desc, setDesc] = useState('')
   const [amount, setAmount] = useState<number | string>('')
-  const [txDate, setTxDate] = useState<string | null>(dayjs().format('YYYY-MM-DD'))
+  const [txDate, setTxDate] = useState<string | null>(defaultDate)
   const [newStatus, setNewStatus] = useState<'expected' | 'paid'>('paid')
   // Until the user picks a destination by hand, the add form follows the
   // description (preset target, else the category's savings pot).
@@ -178,13 +180,13 @@ function CategoryTab({ periodId, categoryId, isClosed }: { periodId: number; cat
   const startSettleTx = (tx: { id: number; amountCents: number }) => {
     setSettleTxId(tx.id)
     setSettleAmount(tx.amountCents / 100)
-    setSettleDate(dayjs().format('YYYY-MM-DD'))
+    setSettleDate(defaultDate)
   }
 
   const saveSettleTx = () => {
     if (settleTxId === null) return
     markPaidTx.mutate(
-      { id: settleTxId, txDate: settleDate ?? dayjs().format('YYYY-MM-DD'), amountCents: parseCents(settleAmount) },
+      { id: settleTxId, txDate: settleDate ?? defaultDate, amountCents: parseCents(settleAmount) },
       { onSuccess: () => setSettleTxId(null) }
     )
   }
