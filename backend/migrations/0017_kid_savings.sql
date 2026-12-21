@@ -9,11 +9,6 @@ CREATE TABLE kids (
     reported_balance_date  DATE
 );
 
-INSERT INTO kids (name, sort_order) VALUES
-    ('Lize', 0),
-    ('Stan', 1),
-    ('Quinn', 2);
-
 CREATE TABLE kid_savings_ledger (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     kid_id       BIGINT NOT NULL REFERENCES kids(id),
