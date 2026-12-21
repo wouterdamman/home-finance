@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/wouterdamman/home-finance/compare/v2.4.0...v2.5.0) (2026-12-21)
+
+
+### Features
+
+* savings deposits on the month page and Settings › Savings ([#313](https://github.com/wouterdamman/home-finance/issues/313)) ([54d0074](https://github.com/wouterdamman/home-finance/commit/54d0074cd0f06b3a87f6d508115ccf96030225d9))
+
 ## [2.4.0](https://github.com/wouterdamman/home-finance/compare/v2.3.0...v2.4.0) (2026-12-20)
 
 
