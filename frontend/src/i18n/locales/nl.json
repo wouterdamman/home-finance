@@ -565,6 +565,7 @@
     "perMonth": "Per maand",
     "month": "Maand",
     "viewAll": "Alles bekijken",
+    "potsAsOf": "Saldo eind {{year}}",
     "saved": "Gespaard"
   },
   "monthNotice": {

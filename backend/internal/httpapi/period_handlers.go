@@ -2540,10 +2540,19 @@ func (s *Server) handleYearSummary(w http.ResponseWriter, r *http.Request) {
 		Kind         string `json:"kind"`
 		BalanceCents int64  `json:"balanceCents"`
 	}
+	// Balances as of the end of the requested year, so a past year's dashboard
+	// shows what the pots held then instead of what they hold today. A row
+	// belongs to its period's year when it has one (allocations are often
+	// dated in the following January, when the December close was clicked) and
+	// to its entry date's year otherwise; handleTrendsPotBalances buckets the
+	// same way.
 	balRows, err := s.pool.Query(ctx, `
-		SELECT p.id, p.name, p.kind, COALESCE(SUM(pl.amount_cents),0)
-		FROM pots p LEFT JOIN pot_ledger pl ON pl.pot_id=p.id
-		WHERE p.archived_at IS NULL GROUP BY p.id,p.name,p.kind,p.sort_order ORDER BY p.sort_order,p.id`)
+		SELECT p.id, p.name, p.kind, COALESCE(SUM(pl.amount_cents) FILTER (
+			WHERE COALESCE(pp.year, EXTRACT(YEAR FROM pl.entry_date)::int) <= $1), 0)
+		FROM pots p
+		LEFT JOIN pot_ledger pl ON pl.pot_id=p.id
+		LEFT JOIN periods pp ON pp.id=pl.period_id
+		WHERE p.archived_at IS NULL GROUP BY p.id,p.name,p.kind,p.sort_order ORDER BY p.sort_order,p.id`, year)
 	if err != nil {
 		dbError(w, "handleYearSummary pot balances", err)
 		return

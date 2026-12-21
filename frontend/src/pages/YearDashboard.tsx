@@ -340,7 +340,10 @@ export default function YearDashboard() {
         {savingsPotBalances.length > 0 && (
           <Paper withBorder p="lg" component="section" aria-label={t('pots.title')} style={{ ...cardStyle, flex: '2 1 300px', minWidth: 0 }}>
             <Group justify="space-between" align="baseline" mb="md">
-              <Title order={2} fz={16} fw={600}>{t('pots.title')}</Title>
+              <Stack gap={0}>
+                <Title order={2} fz={16} fw={600}>{t('pots.title')}</Title>
+                {y < new Date().getFullYear() && <Text fz={12} c="var(--hf-muted)">{t('yearDash.potsAsOf', { year: y })}</Text>}
+              </Stack>
               <Text component={Link} to="/pots" fz={13} fw={500} c="var(--hf-accent)" style={{ textDecoration: 'none' }}>{t('yearDash.viewAll')}</Text>
             </Group>
             <Stack gap="md">
