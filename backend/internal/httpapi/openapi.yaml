@@ -5399,6 +5399,10 @@ components:
           format: int64
         potBalances:
           type: array
+          description: >-
+            Balance of every active pot at the end of this year. A ledger row
+            counts for the year of its period, or of its entry date when it
+            has no period.
           items:
             type: object
             properties:
