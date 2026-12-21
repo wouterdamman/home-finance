@@ -71,9 +71,9 @@ export default function ReauthConfirmModal({
           </Group>
         )}
 
-        {state === 'cancelled' && (
+        {(state === 'cancelled' || state === 'blocked') && (
           <>
-            <Text size="sm" c="dimmed">{t('common.verifyIdentityCancelled')}</Text>
+            <Text size="sm" c="dimmed">{t(state === 'blocked' ? 'common.verifyIdentityBlocked' : 'common.verifyIdentityCancelled')}</Text>
             <Group justify="flex-end">
               <Button variant="subtle" onClick={handleClose}>{t('common.cancel')}</Button>
               <Button color={confirmColor} onClick={start}>{t('common.retry')}</Button>

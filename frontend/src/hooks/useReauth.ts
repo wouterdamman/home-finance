@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 
-export type ReauthState = 'idle' | 'pending' | 'fresh' | 'cancelled'
+export type ReauthState = 'idle' | 'pending' | 'fresh' | 'cancelled' | 'blocked'
 
 const POLL_INTERVAL_MS = 1000
 
@@ -46,6 +46,13 @@ export function useReauth() {
     const runId = ++runRef.current
     setState('pending')
     popupRef.current = window.open('/auth/reauth', 'reauth', 'width=480,height=640')
+    if (!popupRef.current) {
+      // The browser blocked the popup. Without this the first poll tick would
+      // report "cancelled", which reads as if the user closed a window they
+      // never saw.
+      setState('blocked')
+      return
+    }
 
     pollRef.current = setInterval(async () => {
       if (runRef.current !== runId) return
