@@ -85,6 +85,26 @@ func slID(t *testing.T, out map[string]any) int64 {
 	return int64(f)
 }
 
+// slTrackingLine gives the period a budget line for an itemized category. A
+// linked transaction only books its deposit when such a line counts it as an
+// expense of the month.
+func slTrackingLine(t *testing.T, c *apiClient, periodID, categoryID int64) {
+	t.Helper()
+	resp := c.do(http.MethodPost, "/api/periods/"+itoa(periodID)+"/budget-lines", map[string]any{
+		"categoryId": categoryID, "amountCents": 0, "sortOrder": 0,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create tracking line: want 201, got %d", resp.StatusCode)
+	}
+	var line struct {
+		TracksTransactions bool `json:"tracksTransactions"`
+	}
+	c.decode(resp, &line)
+	if !line.TracksTransactions {
+		t.Fatalf("budget line for category %d does not track transactions", categoryID)
+	}
+}
+
 func slPost(c *apiClient, path string, body any) *http.Response {
 	return c.do(http.MethodPost, path, body)
 }
@@ -100,6 +120,7 @@ func TestSavingsLinkPaidPotDeposit(t *testing.T) {
 	cat := txStatusCategory(t, c, pool, "ZTest Link Cat 2045", true, false, false)
 	wipeTestYear(t, pool, 2045)
 	periodID := createTestPeriod(t, c, 2045, 3)
+	slTrackingLine(t, c, periodID, cat)
 
 	out := slCreateTx(t, c, periodID, map[string]any{
 		"categoryId": cat, "amountCents": 4200, "description": "ZTest Groceries 2045",
@@ -162,6 +183,7 @@ func TestSavingsLinkKidOwners(t *testing.T) {
 	cat := txStatusCategory(t, c, pool, "ZTest Kid Cat 2045", true, false, false)
 	wipeTestYear(t, pool, 2045)
 	periodID := createTestPeriod(t, c, 2045, 4)
+	slTrackingLine(t, c, periodID, cat)
 
 	ours := slCreateTx(t, c, periodID, map[string]any{
 		"categoryId": cat, "amountCents": 1000, "description": "ZTest Kid Ours 2045",
@@ -213,6 +235,7 @@ func TestSavingsLinkStatusTransitions(t *testing.T) {
 	cat := txStatusCategory(t, c, pool, "ZTest Status Cat 2045", true, false, false)
 	wipeTestYear(t, pool, 2045)
 	periodID := createTestPeriod(t, c, 2045, 5)
+	slTrackingLine(t, c, periodID, cat)
 
 	out := slCreateTx(t, c, periodID, map[string]any{
 		"categoryId": cat, "amountCents": 777, "description": "ZTest Status 2045",
@@ -266,6 +289,7 @@ func TestSavingsLinkedRowsAreReadOnly(t *testing.T) {
 	cat := txStatusCategory(t, c, pool, "ZTest ReadOnly Cat 2045", true, false, false)
 	wipeTestYear(t, pool, 2045)
 	periodID := createTestPeriod(t, c, 2045, 6)
+	slTrackingLine(t, c, periodID, cat)
 
 	potTx := slID(t, slCreateTx(t, c, periodID, map[string]any{
 		"categoryId": cat, "amountCents": 500, "description": "ZTest Pot Link 2045",
@@ -476,6 +500,7 @@ func TestSavingsLinkPresetTargetsAndTemplateCopy(t *testing.T) {
 	// Template copy: month 1 has a paid transaction with a destination and one
 	// without, whose description matches the kid preset (different case/space).
 	m1 := createTestPeriod(t, c, 2051, 1)
+	slTrackingLine(t, c, m1, cat)
 	slCreateTx(t, c, m1, map[string]any{
 		"categoryId": cat, "amountCents": 500, "description": "ZTest Shop A",
 		"txDate": "2051-01-05", "status": "paid", "destination": map[string]any{"potId": pot},

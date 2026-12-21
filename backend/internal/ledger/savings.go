@@ -26,6 +26,11 @@ type DestinationView struct {
 	Owner   *string `json:"owner,omitempty"`
 }
 
+// ErrLineNotTracked refuses to book a deposit for a transaction the month does
+// not count as an expense: its category has no budget line there that sums
+// transactions. The deposit would put money in a pot that no expense explains.
+var ErrLineNotTracked = errors.New("this category has no budget line that sums its transactions in this month, so a linked transaction would not count as an expense")
+
 // DestinationError is a refusal to use a destination (bad target, wrong shape).
 // Database failures are returned as-is, so callers can tell the two apart.
 type DestinationError struct {
@@ -136,12 +141,13 @@ func SyncTransactionLedger(ctx context.Context, q Querier, txID int64) (int, err
 	var periodYear, periodMonth int
 	var potID, kidID *int64
 	var owner *string
+	var periodID, categoryID int64
 	if err := q.QueryRow(ctx, `
 		SELECT t.status, t.tx_date, t.description, t.amount_cents, p.year, p.month,
-		       t.dest_pot_id, t.dest_kid_id, t.dest_kid_owner
+		       t.dest_pot_id, t.dest_kid_id, t.dest_kid_owner, t.period_id, t.category_id
 		FROM transactions t JOIN periods p ON p.id = t.period_id
 		WHERE t.id=$1 FOR UPDATE OF t`, txID).
-		Scan(&status, &txDate, &description, &amountCents, &periodYear, &periodMonth, &potID, &kidID, &owner); err != nil {
+		Scan(&status, &txDate, &description, &amountCents, &periodYear, &periodMonth, &potID, &kidID, &owner, &periodID, &categoryID); err != nil {
 		return 0, err
 	}
 	if _, err := q.Exec(ctx, `DELETE FROM pot_ledger WHERE transaction_id=$1`, txID); err != nil {
@@ -153,6 +159,17 @@ func SyncTransactionLedger(ctx context.Context, q Querier, txID int64) (int, err
 	dest := DestinationFromColumns(potID, kidID, owner)
 	if status != "paid" || dest == nil {
 		return 0, nil
+	}
+	var tracked bool
+	if err := q.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM budget_lines bl JOIN category_rollup cr ON cr.category_id = bl.category_id
+			WHERE bl.period_id=$1 AND cr.member_id=$2 AND bl.tracks_transactions)`,
+		periodID, categoryID).Scan(&tracked); err != nil {
+		return 0, err
+	}
+	if !tracked {
+		return 0, ErrLineNotTracked
 	}
 	entryDate := time.Date(periodYear, time.Month(periodMonth), 1, 0, 0, 0, 0, time.UTC)
 	if txDate != nil {
