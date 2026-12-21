@@ -195,7 +195,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 	// stays Dutch whatever the export language is.
 	incRows, err := s.pool.Query(ctx, `
 		SELECT COALESCE(src.name, ie.label, ''), ie.amount_cents, COALESCE(src.is_itemized,false),
-		  COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id),0)
+		  COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id AND it.status='received'),0)
 		FROM income_entries ie LEFT JOIN income_sources src ON src.id = ie.source_id
 		WHERE ie.period_id=$1 ORDER BY ie.sort_order, ie.id`, periodID)
 	if err != nil {
@@ -239,7 +239,7 @@ func (s *Server) writeMonthSheet(ctx context.Context, cw *cellWriter, headerStyl
 
 	blRows, err := s.pool.Query(ctx, `
 		SELECT COALESCE(c.name, bl.label, ''), bl.amount_cents, bl.tracks_transactions,
-		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id),0)
+		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0)
 		FROM budget_lines bl LEFT JOIN categories c ON c.id = bl.category_id
 		WHERE bl.period_id=$1 ORDER BY bl.sort_order, bl.id`, periodID)
 	if err != nil {

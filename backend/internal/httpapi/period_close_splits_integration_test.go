@@ -502,15 +502,17 @@ func TestIncomeCarryForwardRespectsAutofillFlag(t *testing.T) {
 		t.Errorf("no-autofill source: want 0, got %d", got)
 	}
 
-	// The itemized source still carries its transactions forward, and the
-	// overview total keeps reading those rather than amount_cents.
+	// The itemized source still carries its transactions forward, as
+	// expected rows: the overview reports them apart and leaves them out of
+	// the total until they are received.
 	resp = c.do(http.MethodGet, "/api/periods/"+strconv.FormatInt(dest.ID, 10)+"/overview", nil)
 	var overview struct {
-		IncomeTotalCents int64 `json:"incomeTotalCents"`
+		IncomeTotalCents    int64 `json:"incomeTotalCents"`
+		IncomeExpectedCents int64 `json:"incomeExpectedCents"`
 	}
 	c.decode(resp, &overview)
-	if want := int64(70000 + 12345); overview.IncomeTotalCents != want {
-		t.Errorf("copied income total: want %d, got %d", want, overview.IncomeTotalCents)
+	if overview.IncomeTotalCents != 70000 || overview.IncomeExpectedCents != 12345 {
+		t.Errorf("copied income total/expected: want 70000/12345, got %d/%d", overview.IncomeTotalCents, overview.IncomeExpectedCents)
 	}
 }
 

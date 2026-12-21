@@ -387,11 +387,15 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		IsItemized             bool    `json:"isItemized"`
 		TransactionsTotalCents int64   `json:"transactionsTotalCents"`
 		EffectiveCents         int64   `json:"effectiveCents"`
+		// ExpectedCents sums the itemized source's expected rows: shown,
+		// but not counted until they are received.
+		ExpectedCents int64 `json:"expectedCents"`
 	}
 	incRows, err := s.pool.Query(ctx, `
 		SELECT ie.id, ie.source_id, ie.label, ie.amount_cents, ie.entry_type, ie.notes, ie.sort_order,
 		  COALESCE(isrc.is_itemized,false),
-		  COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id),0)
+		  COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id AND it.status='received'),0),
+		  COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id AND it.status='expected'),0)
 		FROM income_entries ie
 		LEFT JOIN income_sources isrc ON isrc.id = ie.source_id
 		WHERE ie.period_id=$1 ORDER BY ie.sort_order,ie.id`, id)
@@ -400,18 +404,20 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	incomes := make([]income, 0)
-	var incomeTotal int64
+	var incomeTotal, incomeExpected int64
 	for incRows.Next() {
 		var e income
-		if err := incRows.Scan(&e.ID, &e.SourceID, &e.Label, &e.AmountCents, &e.EntryType, &e.Notes, &e.SortOrder, &e.IsItemized, &e.TransactionsTotalCents); err != nil {
+		if err := incRows.Scan(&e.ID, &e.SourceID, &e.Label, &e.AmountCents, &e.EntryType, &e.Notes, &e.SortOrder, &e.IsItemized, &e.TransactionsTotalCents, &e.ExpectedCents); err != nil {
 			incRows.Close()
 			dbError(w, "handleGetPeriodOverview scan", err)
 			return
 		}
 		if e.IsItemized {
 			e.EffectiveCents = e.TransactionsTotalCents
+			incomeExpected += e.ExpectedCents
 		} else {
 			e.EffectiveCents = e.AmountCents
+			e.ExpectedCents = 0
 		}
 		incomeTotal += e.EffectiveCents
 		incomes = append(incomes, e)
@@ -434,10 +440,14 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		EffectiveCents         int64   `json:"effectiveCents"`
 		SortOrder              int     `json:"sortOrder"`
 		TargetCents            int64   `json:"targetCents"`
+		// ExpectedCents sums the tracked line's expected transactions:
+		// shown, but not counted until they are paid.
+		ExpectedCents int64 `json:"expectedCents"`
 	}
 	blRows, err := s.pool.Query(ctx, `
 		SELECT bl.id, bl.category_id, bl.label, bl.amount_cents, bl.tracks_transactions, bl.sort_order,
-		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id),0),
+		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0),
+		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='expected'),0),
 		  COALESCE(c.default_amount_cents,0), bl.target_cents_at_close
 		FROM budget_lines bl LEFT JOIN categories c ON c.id = bl.category_id WHERE bl.period_id=$1 ORDER BY bl.sort_order,bl.id`, id)
 	if err != nil {
@@ -445,12 +455,12 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	lines := make([]budgetLine, 0)
-	var expenseTotal int64
+	var expenseTotal, expenseExpected int64
 	for blRows.Next() {
 		var bl budgetLine
 		var defaultAmountCents int64
 		var targetCentsAtClose *int64
-		if err := blRows.Scan(&bl.ID, &bl.CategoryID, &bl.Label, &bl.AmountCents, &bl.TracksTransactions, &bl.SortOrder, &bl.TransactionsTotalCents, &defaultAmountCents, &targetCentsAtClose); err != nil {
+		if err := blRows.Scan(&bl.ID, &bl.CategoryID, &bl.Label, &bl.AmountCents, &bl.TracksTransactions, &bl.SortOrder, &bl.TransactionsTotalCents, &bl.ExpectedCents, &defaultAmountCents, &targetCentsAtClose); err != nil {
 			blRows.Close()
 			dbError(w, "handleGetPeriodOverview scan", err)
 			return
@@ -462,8 +472,10 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		}
 		if bl.TracksTransactions {
 			bl.EffectiveCents = bl.TransactionsTotalCents
+			expenseExpected += bl.ExpectedCents
 		} else {
 			bl.EffectiveCents = bl.AmountCents
+			bl.ExpectedCents = 0
 		}
 		expenseTotal += bl.EffectiveCents
 		lines = append(lines, bl)
@@ -489,9 +501,15 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		dbError(w, "handleGetPeriodOverview deposit list", err)
 		return
 	}
-	var depositsTotal int64
+	// Like every total, the deposits total counts paid rows only; expected
+	// ones are reported apart.
+	var depositsTotal, depositsExpected int64
 	for _, sd := range savingsDeposits {
-		depositsTotal += sd.AmountCents
+		if sd.Status == "paid" {
+			depositsTotal += sd.AmountCents
+		} else {
+			depositsExpected += sd.AmountCents
+		}
 	}
 	surplus := domain.ComputeSurplus(incomeTotal, expenseTotal, withdrawalsTotal)
 
@@ -542,11 +560,14 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		"period":                p,
 		"incomes":               incomes,
 		"incomeTotalCents":      incomeTotal,
+		"incomeExpectedCents":   incomeExpected,
 		"budgetLines":           lines,
 		"expenseTotalCents":     expenseTotal,
+		"expenseExpectedCents":  expenseExpected,
 		"withdrawalsTotalCents": withdrawalsTotal,
 		"savingsWithdrawals":    savingsWithdrawals,
 		"depositsTotalCents":    depositsTotal,
+		"depositsExpectedCents": depositsExpected,
 		"savingsDeposits":       savingsDeposits,
 		"surplusCents":          surplus,
 		"splits":                splits,
@@ -2694,7 +2715,7 @@ func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Reque
 		SELECT p.year, p.month, bl.category_id, c.name,
 		  COALESCE(c.is_savings_deposit OR c.is_external_savings, false),
 		  CASE WHEN bl.tracks_transactions
-		    THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id),0)
+		    THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0)
 		    ELSE bl.amount_cents END AS effective_cents
 		FROM budget_lines bl
 		JOIN periods p ON p.id = bl.period_id
@@ -2807,7 +2828,7 @@ func (s *Server) handleTrendsIncomeSources(w http.ResponseWriter, r *http.Reques
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.year, p.month, ie.source_id, isrc.name,
 		  CASE WHEN isrc.is_itemized
-		    THEN COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id),0)
+		    THEN COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id AND it.status='received'),0)
 		    ELSE ie.amount_cents END AS effective_cents
 		FROM income_entries ie
 		JOIN periods p ON p.id = ie.period_id

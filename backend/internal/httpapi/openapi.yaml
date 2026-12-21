@@ -4688,6 +4688,11 @@ components:
         incomeTotalCents:
           type: integer
           format: int64
+          description: Received income only; expected income transactions are in incomeExpectedCents.
+        incomeExpectedCents:
+          type: integer
+          format: int64
+          description: Expected (not yet received) income transactions, not counted in any total.
         budgetLines:
           type: array
           items:
@@ -4695,6 +4700,15 @@ components:
         expenseTotalCents:
           type: integer
           format: int64
+          description: Paid expenses only; expected transactions are in expenseExpectedCents.
+        expenseExpectedCents:
+          type: integer
+          format: int64
+          description: Expected (not yet paid) transactions, not counted in any total.
+        depositsExpectedCents:
+          type: integer
+          format: int64
+          description: Expected savings deposits, not counted in depositsTotalCents.
         withdrawalsTotalCents:
           type: integer
           format: int64
@@ -4800,7 +4814,11 @@ components:
             effectiveCents:
               type: integer
               format: int64
-              description: transactionsTotalCents if isItemized, otherwise amountCents.
+              description: transactionsTotalCents if isItemized, otherwise amountCents. transactionsTotalCents counts received rows only.
+            expectedCents:
+              type: integer
+              format: int64
+              description: The itemized source's expected rows, not counted in effectiveCents.
           required:
             - id
             - amountCents
@@ -4889,7 +4907,11 @@ components:
             effectiveCents:
               type: integer
               format: int64
-              description: transactionsTotalCents if tracksTransactions, otherwise amountCents.
+              description: transactionsTotalCents if tracksTransactions, otherwise amountCents. transactionsTotalCents counts paid rows only.
+            expectedCents:
+              type: integer
+              format: int64
+              description: The tracked line's expected transactions, not counted in effectiveCents.
             sortOrder:
               type: integer
             targetCents:

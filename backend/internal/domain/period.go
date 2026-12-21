@@ -46,10 +46,15 @@ func BookedWithdrawalsForYearSQL(yearExpr string) string {
 // that totals a period's income or expenses must use these exact snippets — a plain
 // SUM(amount_cents) silently drops itemized/tracked amounts.
 //
+// Only settled rows count: an expected transaction (status 'expected', copied
+// forward or planned) is shown in the month but does not move its totals until
+// it is paid or received. Closing a month refuses while expected rows remain,
+// so a closed month's totals are the same either way.
+//
 // EffectiveIncomeCentsSQL expects the query to alias income_entries as "ie" and
 // (left-)join income_sources as "isrc" on isrc.id = ie.source_id.
 const EffectiveIncomeCentsSQL = `COALESCE(SUM(CASE WHEN isrc.is_itemized
-	THEN COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id),0)
+	THEN COALESCE((SELECT SUM(it.amount_cents) FROM income_transactions it WHERE it.period_id=ie.period_id AND it.source_id=ie.source_id AND it.status='received'),0)
 	ELSE ie.amount_cents END),0)`
 
 // EffectiveExpenseCentsSQL expects the query to alias budget_lines as "bl".
@@ -58,7 +63,7 @@ const EffectiveIncomeCentsSQL = `COALESCE(SUM(CASE WHEN isrc.is_itemized
 // children degenerates to member_id = category_id, so this is a no-op for
 // every budget line that isn't a parent.
 const EffectiveExpenseCentsSQL = `COALESCE(SUM(CASE WHEN bl.tracks_transactions
-	THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id),0)
+	THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0)
 	ELSE bl.amount_cents END),0)`
 
 // ValidateSplits checks that percentages sum to 100.00 (±0.01 epsilon).

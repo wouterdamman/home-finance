@@ -426,3 +426,58 @@ func TestSavingsDepositListsLegacyRowsAndTrendsBucket(t *testing.T) {
 		t.Fatalf("category-totals missing 2052-11")
 	}
 }
+
+// Expected rows are shown but not counted: an expected deposit stays out of the
+// expense, deposits and surplus totals until it is marked paid.
+func TestExpectedDepositCountsOnlyOncePaid(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	sdKeepSavingsCategory(t, pool)
+	potID := createTestPot(t, pool, "ZTest Expected Pot 2052", "normal", 9054)
+	wipeTestYear(t, pool, 2052)
+
+	p := createTestPeriod(t, c, 2052, 7)
+	addIncome(t, c, p, "ZTest salary", 100000)
+	resp := sdPost(c, p, map[string]any{"potId": potID, "amountCents": 30000, "description": "Planned", "entryDate": "2052-07-01", "status": "expected"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected deposit: want 201, got %d", resp.StatusCode)
+	}
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	c.decode(resp, &created)
+
+	var ov struct {
+		sdOverview
+		ExpenseExpectedCents  int64 `json:"expenseExpectedCents"`
+		DepositsExpectedCents int64 `json:"depositsExpectedCents"`
+	}
+	read := func() {
+		t.Helper()
+		resp := c.do(http.MethodGet, "/api/periods/"+strconv.FormatInt(p, 10)+"/overview", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("overview: want 200, got %d", resp.StatusCode)
+		}
+		c.decode(resp, &ov)
+	}
+
+	read()
+	if ov.ExpenseTotalCents != 0 || ov.DepositsTotalCents != 0 || ov.SurplusCents != 100000 {
+		t.Fatalf("expected deposit counted: expense/deposits/surplus = %d/%d/%d, want 0/0/100000", ov.ExpenseTotalCents, ov.DepositsTotalCents, ov.SurplusCents)
+	}
+	if ov.ExpenseExpectedCents != 30000 || ov.DepositsExpectedCents != 30000 || len(ov.SavingsDeposits) != 1 {
+		t.Fatalf("expected amounts = %d/%d over %d rows, want 30000/30000 over 1", ov.ExpenseExpectedCents, ov.DepositsExpectedCents, len(ov.SavingsDeposits))
+	}
+
+	resp = c.do(http.MethodPost, "/api/transactions/"+strconv.FormatInt(created.ID, 10)+"/mark-paid", map[string]any{"txDate": "2052-07-05"})
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("mark paid: got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	read()
+	if ov.ExpenseTotalCents != 30000 || ov.DepositsTotalCents != 30000 || ov.SurplusCents != 70000 || ov.ExpenseExpectedCents != 0 || ov.DepositsExpectedCents != 0 {
+		t.Fatalf("after paid: expense/deposits/surplus/expected = %d/%d/%d/%d/%d, want 30000/30000/70000/0/0",
+			ov.ExpenseTotalCents, ov.DepositsTotalCents, ov.SurplusCents, ov.ExpenseExpectedCents, ov.DepositsExpectedCents)
+	}
+}

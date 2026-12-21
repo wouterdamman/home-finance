@@ -62,6 +62,8 @@ export interface IncomeEntry {
   isItemized: boolean
   transactionsTotalCents: number
   effectiveCents: number
+  // Expected (not yet received) rows of an itemized source: not in effectiveCents.
+  expectedCents?: number
 }
 
 export interface BudgetLine {
@@ -73,6 +75,8 @@ export interface BudgetLine {
   tracksTransactions: boolean
   transactionsTotalCents: number
   effectiveCents: number
+  // Expected (not yet paid) transactions of a tracked line: not in effectiveCents.
+  expectedCents?: number
   targetCents: number
   sortOrder: number
 }
@@ -142,11 +146,15 @@ export interface MonthOverview {
   period: Period
   incomes: IncomeEntry[]
   incomeTotalCents: number
+  // Expected rows are shown but not counted: these sum them apart.
+  incomeExpectedCents?: number
   budgetLines: BudgetLine[]
   expenseTotalCents: number
+  expenseExpectedCents?: number
   withdrawalsTotalCents: number
   savingsWithdrawals: SavingsWithdrawal[]
   depositsTotalCents: number
+  depositsExpectedCents?: number
   savingsDeposits: SavingsDeposit[]
   surplusCents: number
   splits: PotSplit[]
