@@ -27,6 +27,7 @@ import { defaultEntryDate } from '../lib/defaultEntryDate'
 import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import SavingsDeposits from '../components/month/SavingsDeposits'
+import ExpectedNote from '../components/month/ExpectedNote'
 import BalanceWarning from '../components/BalanceWarning'
 
 const MONTH_NL = ['','Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December']
@@ -163,7 +164,7 @@ export default function MonthOverview() {
   )
   if (!overview) return <Skeleton h={600} />
 
-  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents, savingsDeposits, depositsTotalCents } = overview
+  const { period, incomeTotalCents, budgetLines, expenseTotalCents, surplusCents, splits, savingsWithdrawals, withdrawalsTotalCents, savingsDeposits, depositsTotalCents, depositsExpectedCents, incomeExpectedCents, expenseExpectedCents } = overview
   // The stored carryover label is Dutch; show it in the interface language.
   const incomes = overview.incomes.map(inc => (
     inc.entryType === 'carryover' ? { ...inc, label: localizeCarryoverLabel(inc.label, i18n.language) ?? inc.label } : inc
@@ -196,6 +197,7 @@ export default function MonthOverview() {
   const expenseLines = budgetLines.filter(bl => !isSavingsLine(bl))
   const savingsLines = budgetLines.filter(isSavingsLine)
   const savingsLinesCents = savingsLines.reduce((sum, bl) => sum + bl.effectiveCents, 0)
+  const savingsLinesExpectedCents = savingsLines.reduce((sum, bl) => sum + (bl.expectedCents ?? 0), 0)
   const usedCategoryIds = new Set(budgetLines.map(bl => bl.categoryId).filter((id): id is number => id != null))
   // Child categories never get their own budget_lines row — their
   // transactions roll up into their parent's total (see category_rollup) —
@@ -238,6 +240,7 @@ export default function MonthOverview() {
       isMobile={isMobile}
       deposits={savingsDeposits ?? []}
       totalCents={depositsTotalCents ?? 0}
+      expectedCents={depositsExpectedCents ?? 0}
       targetData={withdrawalSourceData}
       externalCategoryId={(categories ?? []).find(c => c.isExternalSavings && !c.archivedAt)?.id ?? null}
       defaultDate={defaultWdDate}
@@ -543,7 +546,7 @@ export default function MonthOverview() {
                 key={inc.id}
                 title={inc.label ?? t('month.unknownSource', { id: inc.sourceId })}
                 subtitle={inc.entryType === 'carryover' ? t('month.carryoverBadge') : undefined}
-                trailing={<MoneyText cents={inc.effectiveCents} fw={600} />}
+                trailing={<Stack gap={0} align="flex-end"><MoneyText cents={inc.effectiveCents} fw={600} /><ExpectedNote cents={inc.expectedCents} /></Stack>}
                 to={inc.isItemized ? `/months/${y}/${m}/income?source=${inc.sourceId}` : undefined}
                 chevron={inc.isItemized || (!isClosed && inc.entryType !== 'carryover')}
                 onClick={!inc.isItemized && !isClosed && inc.entryType !== 'carryover' ? () => { setIncomeSheet(inc.id); setEditIncomeAmount(inc.amountCents / 100) } : undefined}
@@ -559,7 +562,7 @@ export default function MonthOverview() {
           </MobileList>
           <Group justify="space-between" px="xs">
             <Text fw={700} size="sm">{t('month.totalIncome')}</Text>
-            <MoneyText cents={incomeTotalCents} fw={700} />
+            <Stack gap={0} align="flex-end"><MoneyText cents={incomeTotalCents} fw={700} /><ExpectedNote cents={incomeExpectedCents} /></Stack>
           </Group>
         </Stack>
 
@@ -582,7 +585,7 @@ export default function MonthOverview() {
                   chevron={bl.tracksTransactions}
                   trailing={
                     <Group gap={6} wrap="nowrap">
-                      <MoneyText cents={bl.effectiveCents} fw={600} />
+                      <Stack gap={0} align="flex-end"><MoneyText cents={bl.effectiveCents} fw={600} /><ExpectedNote cents={bl.expectedCents} /></Stack>
                       {!isClosed && (
                         <>
                           {!bl.tracksTransactions && (
@@ -610,10 +613,10 @@ export default function MonthOverview() {
                               <Menu.Item
                                 color="red"
                                 leftSection={<IconTrash size={14} />}
-                                disabled={bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0}
+                                disabled={bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 || !!bl.expectedCents}
                                 onClick={() => handleDeleteBudgetLine(bl, budgetLineLabel(bl))}
                               >
-                                {bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 ? t('month.deleteBudgetLineDisabledHint') : t('common.delete')}
+                                {bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 || !!bl.expectedCents ? t('month.deleteBudgetLineDisabledHint') : t('common.delete')}
                               </Menu.Item>
                             </Menu.Dropdown>
                           </Menu>
@@ -628,7 +631,7 @@ export default function MonthOverview() {
               <MobileListRow
                 title={t('month.savingsDeposits')}
                 subtitle={t('month.savingsLineHint')}
-                trailing={<MoneyText cents={savingsLinesCents} fw={600} />}
+                trailing={<Stack gap={0} align="flex-end"><MoneyText cents={savingsLinesCents} fw={600} /><ExpectedNote cents={savingsLinesExpectedCents} /></Stack>}
               />
             )}
             {!isClosed && availableCategories.length > 0 && (
@@ -637,7 +640,7 @@ export default function MonthOverview() {
           </MobileList>
           <Group justify="space-between" px="xs">
             <Text fw={700} size="sm">{t('month.totalExpenses')}</Text>
-            <MoneyText cents={expenseTotalCents} fw={700} />
+            <Stack gap={0} align="flex-end"><MoneyText cents={expenseTotalCents} fw={700} /><ExpectedNote cents={expenseExpectedCents} /></Stack>
           </Group>
         </Stack>
 
@@ -735,8 +738,8 @@ export default function MonthOverview() {
                   color="red"
                   variant="light"
                   loading={deleteIncome.isPending}
-                  disabled={editingIncome.effectiveCents !== 0 || editingIncome.transactionsTotalCents !== 0}
-                  title={editingIncome.effectiveCents !== 0 || editingIncome.transactionsTotalCents !== 0 ? t('month.deleteIncomeDisabledHint') : undefined}
+                  disabled={editingIncome.effectiveCents !== 0 || editingIncome.transactionsTotalCents !== 0 || !!editingIncome.expectedCents}
+                  title={editingIncome.effectiveCents !== 0 || editingIncome.transactionsTotalCents !== 0 || !!editingIncome.expectedCents ? t('month.deleteIncomeDisabledHint') : undefined}
                   onClick={() => handleDeleteIncome(editingIncome, editingIncome.label || t('month.unknownSource', { id: editingIncome.sourceId }), () => setIncomeSheet(null))}
                 >
                   {t('common.delete')}
@@ -949,7 +952,7 @@ export default function MonthOverview() {
                 </Table.Td>
                 <Table.Td ta="right" w={160}>
                   {inc.isItemized || isClosed || inc.entryType === 'carryover'
-                    ? <MoneyText cents={inc.effectiveCents} />
+                    ? <><MoneyText cents={inc.effectiveCents} /><ExpectedNote cents={inc.expectedCents} /></>
                     : <NumberInput
                         // Remounts when the server value changes so a failed PUT
                         // (or another session's edit) can't leave the locally
@@ -976,8 +979,8 @@ export default function MonthOverview() {
                       color="red"
                       size="sm"
                       variant="subtle"
-                      disabled={inc.effectiveCents !== 0 || inc.transactionsTotalCents !== 0}
-                      title={inc.effectiveCents !== 0 || inc.transactionsTotalCents !== 0 ? t('month.deleteIncomeDisabledHint') : t('common.delete')}
+                      disabled={inc.effectiveCents !== 0 || inc.transactionsTotalCents !== 0 || !!inc.expectedCents}
+                      title={inc.effectiveCents !== 0 || inc.transactionsTotalCents !== 0 || !!inc.expectedCents ? t('month.deleteIncomeDisabledHint') : t('common.delete')}
                       aria-label={t('common.delete')}
                       onClick={() => handleDeleteIncome(inc, inc.label || t('month.unknownSource', { id: inc.sourceId }))}
                     ><IconTrash size={14} /></ActionIcon>
@@ -1015,7 +1018,7 @@ export default function MonthOverview() {
             )}
             <Table.Tr fw={700}>
               <Table.Td>{t('month.totalIncome')}</Table.Td>
-              <Table.Td ta="right"><MoneyText cents={incomeTotalCents} /></Table.Td>
+              <Table.Td ta="right"><MoneyText cents={incomeTotalCents} /><ExpectedNote cents={incomeExpectedCents} fw={400} /></Table.Td>
             </Table.Tr>
           </Table.Tfoot>
         </Table>
@@ -1050,6 +1053,7 @@ export default function MonthOverview() {
                       <Text size="xs" c="dimmed" span>/ {(bl.targetCents / 100).toFixed(2)}</Text>
                     )}
                   </Group>
+                  <ExpectedNote cents={bl.expectedCents} />
                   {budgeted && (
                     <Stack gap={2} mt={4} align="flex-end">
                       <Progress value={Math.min(pct, 100)} color={progressColor} size="sm" w="100%" />
@@ -1088,10 +1092,10 @@ export default function MonthOverview() {
                           <Menu.Item
                             color="red"
                             leftSection={<IconTrash size={14} />}
-                            disabled={bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0}
+                            disabled={bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 || !!bl.expectedCents}
                             onClick={() => handleDeleteBudgetLine(bl, budgetLineLabel(bl))}
                           >
-                            {bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 ? t('month.deleteBudgetLineDisabledHint') : t('common.delete')}
+                            {bl.effectiveCents !== 0 || bl.transactionsTotalCents !== 0 || !!bl.expectedCents ? t('month.deleteBudgetLineDisabledHint') : t('common.delete')}
                           </Menu.Item>
                         </Menu.Dropdown>
                       </Menu>
@@ -1107,7 +1111,7 @@ export default function MonthOverview() {
                   <Text size="sm">{t('month.savingsDeposits')}</Text>
                   <Text size="xs" c="dimmed">{t('month.savingsLineHint')}</Text>
                 </Table.Td>
-                <Table.Td ta="right"><MoneyText cents={savingsLinesCents} /></Table.Td>
+                <Table.Td ta="right"><MoneyText cents={savingsLinesCents} /><ExpectedNote cents={savingsLinesExpectedCents} /></Table.Td>
                 {!isClosed && <Table.Td w={60} />}
               </Table.Tr>
             )}
@@ -1145,7 +1149,7 @@ export default function MonthOverview() {
             )}
             <Table.Tr fw={700}>
               <Table.Td>{t('month.totalExpenses')}</Table.Td>
-              <Table.Td ta="right"><MoneyText cents={expenseTotalCents} /></Table.Td>
+              <Table.Td ta="right"><MoneyText cents={expenseTotalCents} /><ExpectedNote cents={expenseExpectedCents} fw={400} /></Table.Td>
             </Table.Tr>
           </Table.Tfoot>
         </Table>

@@ -229,6 +229,7 @@
     "totalWithdrawals": "Totaal opnames",
     "savingsDeposits": "Stortingen spaargeld",
     "savingsLineHint": "Boek je bij Stortingen spaargeld",
+    "expectedNote": "+ {{amount}} verwacht",
     "addDeposit": "Storting toevoegen",
     "depositTarget": "Naar",
     "groupExternal": "Extern",

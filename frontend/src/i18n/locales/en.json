@@ -229,6 +229,7 @@
     "totalWithdrawals": "Total withdrawals",
     "savingsDeposits": "Savings deposits",
     "savingsLineHint": "Booked under savings deposits",
+    "expectedNote": "+ {{amount}} expected",
     "addDeposit": "Add deposit",
     "depositTarget": "To",
     "groupExternal": "External",

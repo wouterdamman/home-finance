@@ -16,6 +16,7 @@ import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteT
 import { useCategoryDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
 import { isSavingsCategory, useCategories, usePots, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
+import ExpectedNote from '../components/month/ExpectedNote'
 import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
 import { defaultEntryDate } from '../lib/defaultEntryDate'
@@ -155,7 +156,9 @@ function CategoryTab({ periodId, categoryId, isClosed, defaultDate, prefill }: {
     { value: 'expected', label: t('tx.status.expected') },
   ]
 
-  const total = (txs ?? []).reduce((sum, tx) => sum + tx.amountCents, 0)
+  // Like the month's totals, only settled rows count; expected ones are noted apart.
+  const total = (txs ?? []).filter(tx => tx.status === 'paid').reduce((sum, tx) => sum + tx.amountCents, 0)
+  const expectedTotal = (txs ?? []).filter(tx => tx.status === 'expected').reduce((sum, tx) => sum + tx.amountCents, 0)
   const sortedTxs = [...(txs ?? [])].sort((a, b) => (b.txDate ?? '').localeCompare(a.txDate ?? ''))
 
   const defaultDestination = resolveDefaultDestination(desc, descPresets ?? [], category, pots ?? [], kids ?? [])
@@ -334,7 +337,7 @@ function CategoryTab({ periodId, categoryId, isClosed, defaultDate, prefill }: {
 
         <Group justify="space-between" px="xs">
           <Text fw={700} size="sm">{t('common.total')}</Text>
-          <MoneyText cents={total} fw={700} />
+          <Stack gap={0} align="flex-end"><MoneyText cents={total} fw={700} /><ExpectedNote cents={expectedTotal} /></Stack>
         </Group>
 
         <BottomSheet opened={dateSheetOpen} onClose={() => setDateSheetOpen(false)} title={t('common.date')}>
@@ -531,7 +534,7 @@ function CategoryTab({ periodId, categoryId, isClosed, defaultDate, prefill }: {
           <Table.Tr fw={700}>
             <Table.Td />
             <Table.Td>{t('common.total')}</Table.Td>
-            <Table.Td ta="right"><MoneyText cents={total} /></Table.Td>
+            <Table.Td ta="right"><MoneyText cents={total} /><ExpectedNote cents={expectedTotal} fw={400} /></Table.Td>
           </Table.Tr>
         </Table.Tfoot>
       </Table>

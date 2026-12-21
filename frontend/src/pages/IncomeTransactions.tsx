@@ -16,6 +16,7 @@ import { useIncomeTransactions, useCreateIncomeTransaction, useUpdateIncomeTrans
 import { useIncomeSourceDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
 import { useIncomeSources } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
+import ExpectedNote from '../components/month/ExpectedNote'
 import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
 import { defaultEntryDate } from '../lib/defaultEntryDate'
@@ -134,7 +135,9 @@ function SourceTab({ periodId, sourceId, isClosed, defaultDate }: { periodId: nu
     { value: 'expected', label: t('tx.status.expected') },
   ]
 
-  const total = (txs ?? []).reduce((sum, tx) => sum + tx.amountCents, 0)
+  // Like the month's totals, only settled rows count; expected ones are noted apart.
+  const total = (txs ?? []).filter(tx => tx.status === 'received').reduce((sum, tx) => sum + tx.amountCents, 0)
+  const expectedTotal = (txs ?? []).filter(tx => tx.status === 'expected').reduce((sum, tx) => sum + tx.amountCents, 0)
   const sortedTxs = [...(txs ?? [])].sort((a, b) => (b.txDate ?? '').localeCompare(a.txDate ?? ''))
 
   const handleAdd = () => {
@@ -296,7 +299,7 @@ function SourceTab({ periodId, sourceId, isClosed, defaultDate }: { periodId: nu
 
         <Group justify="space-between" px="xs">
           <Text fw={700} size="sm">{t('common.total')}</Text>
-          <MoneyText cents={total} fw={700} />
+          <Stack gap={0} align="flex-end"><MoneyText cents={total} fw={700} /><ExpectedNote cents={expectedTotal} /></Stack>
         </Group>
 
         <BottomSheet opened={dateSheetOpen} onClose={() => setDateSheetOpen(false)} title={t('common.date')}>
@@ -485,7 +488,7 @@ function SourceTab({ periodId, sourceId, isClosed, defaultDate }: { periodId: nu
           <Table.Tr fw={700}>
             <Table.Td />
             <Table.Td>{t('common.total')}</Table.Td>
-            <Table.Td ta="right"><MoneyText cents={total} /></Table.Td>
+            <Table.Td ta="right"><MoneyText cents={total} /><ExpectedNote cents={expectedTotal} fw={400} /></Table.Td>
           </Table.Tr>
         </Table.Tfoot>
       </Table>

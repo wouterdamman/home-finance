@@ -14,6 +14,7 @@ import { getErrorMessage } from '../../api/client'
 import type { SavingsDeposit } from '../../api/types'
 import { parseToCents } from '../../lib/money'
 import MoneyText from '../MoneyText'
+import ExpectedNote from './ExpectedNote'
 import TxStatusBadge from '../TxStatusBadge'
 import SettleForm from '../SettleForm'
 import MobileList, { MobileListRow } from '../mobile/MobileList'
@@ -27,6 +28,8 @@ interface Props {
   isMobile: boolean
   deposits: SavingsDeposit[]
   totalCents: number
+  // Expected deposits: listed, but not in totalCents until paid.
+  expectedCents: number
   // Pots and kids, grouped like the withdrawal source picker ('pot:<id>' / 'kid:<id>').
   targetData: TargetGroup[]
   // The external-savings category; its description presets are the institutions.
@@ -41,7 +44,7 @@ const parseCents = (v: number | string): number => parseToCents(String(v)) ?? 0
 // place savings are booked. Each row is a transaction in one of the hidden
 // savings categories, so it counts as an expense of the month and, once paid
 // with a pot or kid destination, lands there.
-export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits, totalCents, targetData: potKidData, externalCategoryId, defaultDate, cardStyle }: Props) {
+export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits, totalCents, expectedCents, targetData: potKidData, externalCategoryId, defaultDate, cardStyle }: Props) {
   const { t } = useTranslation()
   const [target, setTarget] = useState<string | null>(null)
   const [owner, setOwner] = useState<'ours' | 'theirs'>('ours')
@@ -188,7 +191,7 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
         {deposits.length === 0 && <Text size="sm" c="dimmed" px="xs">{t('month.noDeposits')}</Text>}
         <Group justify="space-between" px="xs">
           <Text fw={700} size="sm">{t('month.totalDeposits')}</Text>
-          <MoneyText cents={totalCents} fw={700} />
+          <Stack gap={0} align="flex-end"><MoneyText cents={totalCents} fw={700} /><ExpectedNote cents={expectedCents} /></Stack>
         </Group>
 
         <BottomSheet opened={sheetOpen} onClose={() => setSheetOpen(false)} title={t('month.addDeposit')}>
@@ -248,7 +251,7 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
             <Table.Tfoot>
               <Table.Tr fw={700}>
                 <Table.Td colSpan={4}>{t('month.totalDeposits')}</Table.Td>
-                <Table.Td ta="right"><MoneyText cents={totalCents} /></Table.Td>
+                <Table.Td ta="right"><MoneyText cents={totalCents} /><ExpectedNote cents={expectedCents} fw={400} /></Table.Td>
                 {!isClosed && <Table.Td w={72} />}
               </Table.Tr>
             </Table.Tfoot>
