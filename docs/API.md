@@ -57,7 +57,9 @@ POST  /api/pots/:id/entries    (withdrawal, interest, adjustment, opening_balanc
 PATCH /api/pot-entries/:id     (manual entries only — amountCents; linked entries answer 409 linked_to_transaction)
 DEL   /api/pot-entries/:id     (manual entries only — allocation/carryover_out are lifecycle-managed)
 
-GET   /api/kids, /api/kids/balances, /api/kids/:id/ledger
+GET   /api/kids (?includeArchived=true), /api/kids/balances, /api/kids/:id/ledger
+POST/PUT /api/kids, /api/kids/:id, /api/kids/:id/archive                        (admin; 409 name_taken,
+                                409 kid_not_empty when a sub-account still has a balance)
 POST  /api/kids/:id/entries    (withdrawal, interest, adjustment, opening_balance; deposits come from
                                 transactions in the month, 400 deposit_via_month)
 PATCH /api/kid-entries/:id
