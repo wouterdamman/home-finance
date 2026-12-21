@@ -139,3 +139,49 @@ func TestParentLineRefusedWhileChildHasLine(t *testing.T) {
 		t.Errorf("April child lines: want 0 (rolls up into the parent), got %d", n)
 	}
 }
+
+// every new month.
+func TestArchivedMasterdataIsNotCopiedIntoNewPeriod(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	const year = 2029
+	wipeTestYear(t, pool, year)
+
+	keptCat := createTestCategory(t, c, pool, "ZTest Template Kept 2029", false)
+	goneCat := createTestCategory(t, c, pool, "ZTest Template Archived 2029", false)
+	keptSrc := createTestIncomeSource(t, c, pool, "ZTest Source Kept 2029")
+	goneSrc := createTestIncomeSource(t, c, pool, "ZTest Source Archived 2029")
+	janID := createTestPeriod(t, c, year, 1)
+
+	for _, cat := range []int64{keptCat, goneCat} {
+		wantStatus(t, c, createBudgetLine(c, janID, cat), "budget line", http.StatusCreated, "")
+	}
+	for _, src := range []int64{keptSrc, goneSrc} {
+		resp := c.do(http.MethodPost, periodPath(janID, "/incomes"), map[string]any{"sourceId": src, "amountCents": 1000, "sortOrder": 0})
+		wantStatus(t, c, resp, "income entry", http.StatusCreated, "")
+	}
+	wantStatus(t, c, c.do(http.MethodPost, "/api/categories/"+strconv.FormatInt(goneCat, 10)+"/archive", nil), "archive category", http.StatusNoContent, "")
+	wantStatus(t, c, c.do(http.MethodPost, "/api/income-sources/"+strconv.FormatInt(goneSrc, 10)+"/archive", nil), "archive income source", http.StatusNoContent, "")
+
+	resp := c.do(http.MethodPost, "/api/periods", map[string]any{"year": year, "month": 2, "copyFromPeriodId": janID})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create February: want 201, got %d", resp.StatusCode)
+	}
+	var feb struct {
+		ID int64 `json:"id"`
+	}
+	c.decode(resp, &feb)
+
+	if n := countRows(t, pool, `SELECT count(*) FROM budget_lines WHERE period_id=$1 AND category_id=$2`, feb.ID, keptCat); n != 1 {
+		t.Errorf("February line for the live category: want 1, got %d", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM budget_lines WHERE period_id=$1 AND category_id=$2`, feb.ID, goneCat); n != 0 {
+		t.Errorf("February line for the archived category: want 0, got %d", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM income_entries WHERE period_id=$1 AND source_id=$2`, feb.ID, keptSrc); n != 1 {
+		t.Errorf("February entry for the live source: want 1, got %d", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM income_entries WHERE period_id=$1 AND source_id=$2`, feb.ID, goneSrc); n != 0 {
+		t.Errorf("February entry for the archived source: want 0, got %d", n)
+	}
+}
