@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { IconPlus, IconSearch, IconX } from '@tabler/icons-react'
+import { modals } from '@mantine/modals'
+import { IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import {
-  useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory,
+  useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory, useDeleteCategory,
   usePots,
 } from '../../api/hooks/useSettings'
 import MoneyText from '../MoneyText'
@@ -57,6 +58,17 @@ export default function CategoriesTab() {
   const create = useCreateCategory()
   const update = useUpdateCategory()
   const archive = useArchiveCategory()
+  const remove = useDeleteCategory()
+
+  // Deleting is for a category made by mistake. The server refuses one that
+  // has ever been used and says to archive it instead.
+  const confirmDelete = (cat: { id: number; name: string }, after?: () => void) => modals.openConfirmModal({
+    title: t('settings.deleteCategoryTitle'),
+    children: <Text size="sm">{t('settings.deleteCategoryConfirm', { name: cat.name })}</Text>,
+    labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
+    confirmProps: { color: 'red' },
+    onConfirm: () => remove.mutate(cat.id, { onSuccess: after }),
+  })
   const { data: pots } = usePots()
   const [editName, setEditName] = useState('')
   const [editAmount, setEditAmount] = useState<number | string>('')
@@ -253,6 +265,9 @@ export default function CategoriesTab() {
                   {editingCat.archivedAt ? t('settings.restore') : t('common.archive')}
                 </Button>
               </Group>
+              <Button color="red" variant="subtle" loading={remove.isPending} onClick={() => confirmDelete(editingCat, () => setEditing(null))}>
+                {t('common.delete')}
+              </Button>
             </>
           )}
         </BottomSheet>
@@ -350,6 +365,11 @@ export default function CategoriesTab() {
                         <Button size="xs" variant="subtle" color={cat.archivedAt ? 'green' : 'red'} onClick={() => archive.mutate(cat.id)}>
                           {cat.archivedAt ? t('settings.restore') : t('common.archive')}
                         </Button>
+                        <Tooltip label={t('common.delete')}>
+                          <ActionIcon variant="subtle" color="red" aria-label={t('settings.deleteCategoryAria', { name: cat.name })} onClick={() => confirmDelete(cat)}>
+                            <IconTrash size={16} />
+                          </ActionIcon>
+                        </Tooltip>
                       </Group>
                     </Table.Td>
                   </>

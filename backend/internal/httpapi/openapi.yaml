@@ -1603,6 +1603,37 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/ServerError"
+    delete:
+      operationId: deleteCategory
+      tags: [Categories]
+      summary: Permanently deletes a category that was never used; its description presets go with it. Anything with history is archived instead. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "204":
+          description: Category deleted.
+        "400":
+          description: Invalid id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Category not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`in_use`: the category has budget lines, transactions, subcategories or a savings role (Settings › Savings)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
 
   /api/categories/{id}/description-presets:
     get:

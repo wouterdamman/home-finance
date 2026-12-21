@@ -545,6 +545,62 @@ func (s *Server) handleArchiveIncomeSource(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleDeleteCategory removes a category that was never used: a typo, or one
+// made by mistake. Anything with history is archived instead, so its lines
+// and transactions keep a name.
+func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		dbError(w, "deleteCategory.begin", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	// The savings role is configuration (Settings › Savings), not use that a
+	// foreign key would catch: deleting the category that savings deposits
+	// are booked under would quietly switch that feature off.
+	var name string
+	var savingsRole bool
+	err = tx.QueryRow(ctx,
+		`SELECT name, is_savings_deposit OR is_external_savings OR savings_pot_id IS NOT NULL FROM categories WHERE id=$1 FOR UPDATE`,
+		id).Scan(&name, &savingsRole)
+	if errors.Is(err, pgx.ErrNoRows) {
+		Error(w, http.StatusNotFound, "not_found", "category not found")
+		return
+	}
+	if err != nil {
+		dbError(w, "deleteCategory.lookup", err)
+		return
+	}
+	if savingsRole {
+		Error(w, http.StatusConflict, "in_use", "this category has a savings role under Settings › Savings; remove that first, or archive it instead")
+		return
+	}
+	// Budget lines, transactions and subcategories refer to it by foreign
+	// key; its description presets go with it.
+	if _, err := tx.Exec(ctx, `DELETE FROM categories WHERE id=$1`, id); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation {
+			Error(w, http.StatusConflict, "in_use", "this category has budget lines, transactions or subcategories and cannot be deleted; archive it instead")
+			return
+		}
+		dbError(w, "deleteCategory", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		dbError(w, "deleteCategory.commit", err)
+		return
+	}
+	s.auditLog(ctx, "category.delete", "category", id, map[string]any{"name": name})
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleDeleteIncomeSource(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathInt64(r, "id")
 	if !ok {
