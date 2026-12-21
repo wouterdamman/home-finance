@@ -49,7 +49,8 @@ func BookedWithdrawalsForYearSQL(yearExpr string) string {
 // Only settled rows count: an expected transaction (status 'expected', copied
 // forward or planned) is shown in the month but does not move its totals until
 // it is paid or received. Closing a month refuses while expected rows remain,
-// so a closed month's totals are the same either way.
+// so a closed month's totals are the same either way. A fixed (untracked)
+// budget line carries the status itself.
 //
 // EffectiveIncomeCentsSQL expects the query to alias income_entries as "ie" and
 // (left-)join income_sources as "isrc" on isrc.id = ie.source_id.
@@ -64,7 +65,7 @@ const EffectiveIncomeCentsSQL = `COALESCE(SUM(CASE WHEN isrc.is_itemized
 // every budget line that isn't a parent.
 const EffectiveExpenseCentsSQL = `COALESCE(SUM(CASE WHEN bl.tracks_transactions
 	THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0)
-	ELSE bl.amount_cents END),0)`
+	WHEN bl.status='paid' THEN bl.amount_cents ELSE 0 END),0)`
 
 // ValidateSplits checks that percentages sum to 100.00 (±0.01 epsilon).
 func ValidateSplits(splits []PotSplitInput) error {

@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import {
   Title, Text, Group, Button, Badge, Skeleton, Alert, Table,
-  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal, TextInput, SegmentedControl,
+  NumberInput, ActionIcon, Stack, Paper, Progress, Select, Menu, Modal, TextInput, SegmentedControl, Tooltip,
   SimpleGrid,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import DateInput from '../components/DateInput'
 import { modals } from '@mantine/modals'
-import { IconTrash, IconX, IconDotsVertical, IconPlus, IconPencil, IconArrowsSort } from '@tabler/icons-react'
+import { IconTrash, IconX, IconDotsVertical, IconPlus, IconPencil, IconArrowsSort, IconCircleCheck } from '@tabler/icons-react'
 import { notifications } from '@mantine/notifications'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
@@ -28,6 +28,7 @@ import MobileList, { MobileListRow } from '../components/mobile/MobileList'
 import BottomSheet from '../components/mobile/BottomSheet'
 import SavingsDeposits from '../components/month/SavingsDeposits'
 import ExpectedNote from '../components/month/ExpectedNote'
+import TxStatusBadge from '../components/TxStatusBadge'
 import BalanceWarning from '../components/BalanceWarning'
 
 const MONTH_NL = ['','Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December']
@@ -292,6 +293,9 @@ export default function MonthOverview() {
       amountCents: newBudgetAmount !== '' ? parseCents(newBudgetAmount) : (cat?.defaultAmountCents ?? 0),
       tracksTransactions: cat?.isItemized ?? false,
       sortOrder: budgetLines.length,
+      // A fixed line starts expected, like the ones a new month copies:
+      // it counts once its bill is marked paid.
+      status: cat?.isItemized ? undefined : 'expected',
     }, { onSuccess: () => { setNewCategoryId(null); setNewBudgetAmount('') } })
   }
 
@@ -360,6 +364,19 @@ export default function MonthOverview() {
       tracksTransactions: !bl.tracksTransactions, sortOrder: bl.sortOrder,
     }),
   })
+
+  // A fixed line's own expected/paid status. A month cannot close while a
+  // fixed line with an amount is still expected.
+  const isExpectedLine = (bl: typeof budgetLines[number]) => !bl.tracksTransactions && bl.status === 'expected' && bl.amountCents !== 0
+  const setLineStatus = (bl: typeof budgetLines[number], status: 'expected' | 'paid') => updateBudgetLine.mutate({
+    id: bl.id, label: bl.label ?? null, amountCents: bl.amountCents,
+    tracksTransactions: bl.tracksTransactions, sortOrder: bl.sortOrder, status,
+  }, { onError: (err) => notifications.show({ color: 'red', message: getErrorMessage(err, t('common.error')) }) })
+  const lineStatusMenuItem = (bl: typeof budgetLines[number]) => !bl.tracksTransactions && bl.amountCents !== 0 && (
+    isExpectedLine(bl)
+      ? <Menu.Item leftSection={<IconCircleCheck size={14} />} onClick={() => setLineStatus(bl, 'paid')}>{t('tx.markPaid')}</Menu.Item>
+      : <Menu.Item onClick={() => setLineStatus(bl, 'expected')}>{t('tx.markExpected')}</Menu.Item>
+  )
 
   const handleDeleteBudgetLine = (bl: { id: number; label?: string }, categoryLabel: string) => modals.openConfirmModal({
     title: t('month.deleteBudgetLineTitle'),
@@ -585,6 +602,7 @@ export default function MonthOverview() {
                   chevron={bl.tracksTransactions}
                   trailing={
                     <Group gap={6} wrap="nowrap">
+                      {isExpectedLine(bl) && <TxStatusBadge status="expected" />}
                       <Stack gap={0} align="flex-end"><MoneyText cents={bl.effectiveCents} fw={600} /><ExpectedNote cents={bl.expectedCents} /></Stack>
                       {!isClosed && (
                         <>
@@ -607,6 +625,7 @@ export default function MonthOverview() {
                               >≡</ActionIcon>
                             </Menu.Target>
                             <Menu.Dropdown onClick={(e) => { e.preventDefault(); e.stopPropagation() }}>
+                              {lineStatusMenuItem(bl)}
                               <Menu.Item onClick={() => handleToggleTracking(bl)}>
                                 {bl.tracksTransactions ? t('month.trackTransactionsDisable') : t('month.trackTransactionsEnable')}
                               </Menu.Item>
@@ -1048,6 +1067,12 @@ export default function MonthOverview() {
                 </Table.Td>
                 <Table.Td ta="right">
                   <Group gap={4} justify="flex-end" wrap="nowrap">
+                    {isExpectedLine(bl) && <TxStatusBadge status="expected" />}
+                    {isExpectedLine(bl) && !isClosed && (
+                      <Tooltip label={t('tx.markPaid')}>
+                        <ActionIcon size="sm" color="green" variant="subtle" aria-label={t('tx.markPaid')} onClick={() => setLineStatus(bl, 'paid')}><IconCircleCheck size={14} /></ActionIcon>
+                      </Tooltip>
+                    )}
                     <MoneyText cents={bl.effectiveCents} />
                     {bl.targetCents > 0 && (
                       <Text size="xs" c="dimmed" span>/ {(bl.targetCents / 100).toFixed(2)}</Text>
@@ -1086,6 +1111,7 @@ export default function MonthOverview() {
                           >≡</ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>
+                          {lineStatusMenuItem(bl)}
                           <Menu.Item onClick={() => handleToggleTracking(bl)}>
                             {bl.tracksTransactions ? t('month.trackTransactionsDisable') : t('month.trackTransactionsEnable')}
                           </Menu.Item>

@@ -220,7 +220,7 @@ export function useDeletePeriod(periodId: number, year: number) {
 export function useCreateBudgetLine(periodId: number, year: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { categoryId: number; amountCents: number; tracksTransactions: boolean; sortOrder: number }) =>
+    mutationFn: (body: { categoryId: number; amountCents: number; tracksTransactions: boolean; sortOrder: number; status?: 'expected' | 'paid' }) =>
       api.post(`/api/periods/${periodId}/budget-lines`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['period', periodId, 'overview'] })
@@ -233,7 +233,7 @@ export function useCreateBudgetLine(periodId: number, year: number) {
 export function useUpdateBudgetLine(periodId: number, year: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: number; label: string | null; amountCents: number; tracksTransactions: boolean; sortOrder: number }) =>
+    mutationFn: ({ id, ...body }: { id: number; label: string | null; amountCents: number; tracksTransactions: boolean; sortOrder: number; status?: 'expected' | 'paid' }) =>
       api.put(`/api/budget-lines/${id}`, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['period', periodId, 'overview'] })
