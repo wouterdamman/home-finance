@@ -4911,7 +4911,11 @@ components:
             expectedCents:
               type: integer
               format: int64
-              description: The tracked line's expected transactions, not counted in effectiveCents.
+              description: The tracked line's expected transactions, or a fixed line's amount while it is expected; not counted in effectiveCents.
+            status:
+              type: string
+              enum: [expected, paid]
+              description: A fixed line's status. A new month copies fixed lines as expected; the month cannot close while one with a non-zero amount is expected. Always paid for a tracked line.
             sortOrder:
               type: integer
             targetCents:
@@ -4942,6 +4946,10 @@ components:
           type: boolean
         sortOrder:
           type: integer
+        status:
+          type: string
+          enum: [expected, paid]
+          description: Status of a fixed line; defaults to paid. Ignored (paid) for a tracked line.
       required: [amountCents, tracksTransactions]
 
     UpdateBudgetLineRequest:
@@ -4956,6 +4964,10 @@ components:
           type: boolean
         sortOrder:
           type: integer
+        status:
+          type: string
+          enum: [expected, paid]
+          description: Marks a fixed line expected or paid; omitted keeps its status.
       required: [amountCents, tracksTransactions]
 
     MarkSettledRequest:

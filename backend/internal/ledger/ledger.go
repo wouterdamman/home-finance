@@ -38,14 +38,15 @@ func PeriodTotals(ctx context.Context, q Querier, periodID int64) (incomeCents, 
 // ExpectedItem is a line item still marked expected in a period. A period
 // cannot close while any exist, so the close handlers report them back.
 type ExpectedItem struct {
-	Kind        string `json:"kind"` // "expense" or "income"
+	Kind        string `json:"kind"` // "expense", "income" or "budget_line"
 	ID          int64  `json:"id"`
 	Name        string `json:"name"` // category or income source name
 	Description string `json:"description"`
 	AmountCents int64  `json:"amountCents"`
 }
 
-// ExpectedItems lists the expected expense and income line items of one period.
+// ExpectedItems lists the expected expense and income line items of one period,
+// and its expected fixed budget lines (a zero amount has nothing to pay).
 func ExpectedItems(ctx context.Context, q Querier, periodID int64) ([]ExpectedItem, error) {
 	rows, err := q.Query(ctx, `
 		SELECT 'expense', t.id, c.name, t.description, t.amount_cents
@@ -55,6 +56,10 @@ func ExpectedItems(ctx context.Context, q Querier, periodID int64) ([]ExpectedIt
 		SELECT 'income', it.id, s.name, it.description, it.amount_cents
 		FROM income_transactions it JOIN income_sources s ON s.id = it.source_id
 		WHERE it.period_id=$1 AND it.status='expected'
+		UNION ALL
+		SELECT 'budget_line', bl.id, COALESCE(c.name, bl.label, ''), '', bl.amount_cents
+		FROM budget_lines bl LEFT JOIN categories c ON c.id = bl.category_id
+		WHERE bl.period_id=$1 AND bl.status='expected' AND NOT bl.tracks_transactions AND bl.amount_cents <> 0
 		ORDER BY 1, 3, 2`, periodID)
 	if err != nil {
 		return nil, err

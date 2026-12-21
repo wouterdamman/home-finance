@@ -75,8 +75,11 @@ export interface BudgetLine {
   tracksTransactions: boolean
   transactionsTotalCents: number
   effectiveCents: number
-  // Expected (not yet paid) transactions of a tracked line: not in effectiveCents.
+  // Expected (not yet paid) transactions of a tracked line, or a fixed line's
+  // amount while it is expected: not in effectiveCents.
   expectedCents?: number
+  // A fixed line's own status; a tracked line is always 'paid'.
+  status?: 'expected' | 'paid'
   targetCents: number
   sortOrder: number
 }

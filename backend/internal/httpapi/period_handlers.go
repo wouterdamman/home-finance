@@ -63,12 +63,15 @@ func findTemplateSourcePeriod(ctx context.Context, q querier, year, month, exclu
 // from a source period to a destination period, respecting template-only flags.
 func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID, srcPeriodID int64, destYear, destMonth int) error {
 	// Copy budget lines (respecting include_in_template flag on categories).
+	// A fixed line starts expected: its bill has not been paid in the new month
+	// yet, so it counts only once it is marked paid.
 	// Archived categories stay behind. So does a child category's line when its
 	// parent's line is copied too: the parent line already sums the child's
 	// transactions (category_rollup), so both together count them twice.
 	if _, err := q.Exec(ctx, `
-		INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order)
-		SELECT $1,bl.category_id,bl.label,CASE WHEN COALESCE(c.autofill_actual,false) THEN COALESCE(c.default_amount_cents,0) ELSE 0 END,COALESCE(c.is_itemized,false),bl.sort_order
+		INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order,status)
+		SELECT $1,bl.category_id,bl.label,CASE WHEN COALESCE(c.autofill_actual,false) THEN COALESCE(c.default_amount_cents,0) ELSE 0 END,COALESCE(c.is_itemized,false),bl.sort_order,
+		  CASE WHEN COALESCE(c.is_itemized,false) THEN 'paid' ELSE 'expected' END
 		FROM budget_lines bl
 		LEFT JOIN categories c ON c.id = bl.category_id
 		WHERE bl.period_id=$2
@@ -440,15 +443,19 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		EffectiveCents         int64   `json:"effectiveCents"`
 		SortOrder              int     `json:"sortOrder"`
 		TargetCents            int64   `json:"targetCents"`
-		// ExpectedCents sums the tracked line's expected transactions:
-		// shown, but not counted until they are paid.
+		// ExpectedCents sums the tracked line's expected transactions, or
+		// is a fixed line's amount while it is expected: shown, but not
+		// counted until paid.
 		ExpectedCents int64 `json:"expectedCents"`
+		// Status is a fixed line's expected/paid state (always "paid" for a
+		// tracked line, whose transactions carry their own).
+		Status string `json:"status"`
 	}
 	blRows, err := s.pool.Query(ctx, `
 		SELECT bl.id, bl.category_id, bl.label, bl.amount_cents, bl.tracks_transactions, bl.sort_order,
 		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0),
 		  COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='expected'),0),
-		  COALESCE(c.default_amount_cents,0), bl.target_cents_at_close
+		  COALESCE(c.default_amount_cents,0), bl.target_cents_at_close, bl.status
 		FROM budget_lines bl LEFT JOIN categories c ON c.id = bl.category_id WHERE bl.period_id=$1 ORDER BY bl.sort_order,bl.id`, id)
 	if err != nil {
 		dbError(w, "handleGetPeriodOverview", err)
@@ -460,7 +467,7 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		var bl budgetLine
 		var defaultAmountCents int64
 		var targetCentsAtClose *int64
-		if err := blRows.Scan(&bl.ID, &bl.CategoryID, &bl.Label, &bl.AmountCents, &bl.TracksTransactions, &bl.SortOrder, &bl.TransactionsTotalCents, &bl.ExpectedCents, &defaultAmountCents, &targetCentsAtClose); err != nil {
+		if err := blRows.Scan(&bl.ID, &bl.CategoryID, &bl.Label, &bl.AmountCents, &bl.TracksTransactions, &bl.SortOrder, &bl.TransactionsTotalCents, &bl.ExpectedCents, &defaultAmountCents, &targetCentsAtClose, &bl.Status); err != nil {
 			blRows.Close()
 			dbError(w, "handleGetPeriodOverview scan", err)
 			return
@@ -473,9 +480,14 @@ func (s *Server) handleGetPeriodOverview(w http.ResponseWriter, r *http.Request)
 		if bl.TracksTransactions {
 			bl.EffectiveCents = bl.TransactionsTotalCents
 			expenseExpected += bl.ExpectedCents
-		} else {
+			bl.Status = "paid"
+		} else if bl.Status == "paid" {
 			bl.EffectiveCents = bl.AmountCents
 			bl.ExpectedCents = 0
+		} else {
+			bl.EffectiveCents = 0
+			bl.ExpectedCents = bl.AmountCents
+			expenseExpected += bl.ExpectedCents
 		}
 		expenseTotal += bl.EffectiveCents
 		lines = append(lines, bl)
@@ -1171,6 +1183,9 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		Label       *string `json:"label"`
 		AmountCents int64   `json:"amountCents"`
 		SortOrder   int     `json:"sortOrder"`
+		// Status of a fixed line: expected or paid (the default, like a
+		// transaction). A line that tracks transactions is always paid.
+		Status *string `json:"status"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -1178,6 +1193,11 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := validateAmountCents(body.AmountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	status, ok := lineItemStatus(body.Status, "paid")
+	if !ok {
+		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or paid")
 		return
 	}
 	if body.CategoryID != nil {
@@ -1213,10 +1233,11 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 	var id int64
 	var tracksTransactions bool
 	if err := tx.QueryRow(r.Context(),
-		`INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order)
-		 VALUES ($1,$2,$3,$4,COALESCE((SELECT is_itemized FROM categories WHERE id=$2),false),$5)
+		`INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order,status)
+		 VALUES ($1,$2,$3,$4,COALESCE((SELECT is_itemized FROM categories WHERE id=$2),false),$5,
+		   CASE WHEN COALESCE((SELECT is_itemized FROM categories WHERE id=$2),false) THEN 'paid' ELSE $6 END)
 		 RETURNING id, tracks_transactions`,
-		periodID, body.CategoryID, body.Label, body.AmountCents, body.SortOrder).Scan(&id, &tracksTransactions); err != nil {
+		periodID, body.CategoryID, body.Label, body.AmountCents, body.SortOrder, status).Scan(&id, &tracksTransactions); err != nil {
 		mapDBError(w, "handleCreateBudgetLine", err)
 		return
 	}
@@ -1239,6 +1260,8 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		AmountCents        int64   `json:"amountCents"`
 		TracksTransactions bool    `json:"tracksTransactions"`
 		SortOrder          int     `json:"sortOrder"`
+		// Status marks a fixed line expected or paid; omitted keeps it.
+		Status *string `json:"status"`
 	}
 	if err := DecodeJSON(r, &body); err != nil {
 		badRequest(w, err)
@@ -1246,6 +1269,10 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := validateAmountCents(body.AmountCents); err != nil {
 		Error(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if body.Status != nil && *body.Status != "expected" && *body.Status != "paid" {
+		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or paid")
 		return
 	}
 	var periodID int64
@@ -1300,7 +1327,7 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if _, err := tx.Exec(r.Context(), `UPDATE budget_lines SET label=$2,amount_cents=$3,tracks_transactions=$4,sort_order=$5 WHERE id=$1`, id, body.Label, body.AmountCents, body.TracksTransactions, body.SortOrder); err != nil {
+	if _, err := tx.Exec(r.Context(), `UPDATE budget_lines SET label=$2,amount_cents=$3,tracks_transactions=$4,sort_order=$5,status=COALESCE($6,status) WHERE id=$1`, id, body.Label, body.AmountCents, body.TracksTransactions, body.SortOrder, body.Status); err != nil {
 		dbError(w, "handleUpdateBudgetLine", err)
 		return
 	}
@@ -1308,7 +1335,7 @@ func (s *Server) handleUpdateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		dbError(w, "updateBudgetLine commit", err)
 		return
 	}
-	s.auditLog(r.Context(), "budget_line.update", "budget_line", id, map[string]any{"periodId": periodID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": body.TracksTransactions})
+	s.auditLog(r.Context(), "budget_line.update", "budget_line", id, map[string]any{"periodId": periodID, "label": body.Label, "amountCents": body.AmountCents, "tracksTransactions": body.TracksTransactions, "status": body.Status})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -2716,7 +2743,7 @@ func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Reque
 		  COALESCE(c.is_savings_deposit OR c.is_external_savings, false),
 		  CASE WHEN bl.tracks_transactions
 		    THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id AND t.status='paid'),0)
-		    ELSE bl.amount_cents END AS effective_cents
+		    WHEN bl.status='paid' THEN bl.amount_cents ELSE 0 END AS effective_cents
 		FROM budget_lines bl
 		JOIN periods p ON p.id = bl.period_id
 		LEFT JOIN categories c ON c.id = bl.category_id
