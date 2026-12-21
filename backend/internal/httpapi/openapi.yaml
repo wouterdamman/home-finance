@@ -3041,7 +3041,13 @@ paths:
     get:
       operationId: listKids
       tags: [Kids]
-      summary: Lists non-archived kids, ordered by sort order.
+      summary: Lists kids, ordered by sort order. Archived kids are left out unless includeArchived=true.
+      parameters:
+        - name: includeArchived
+          in: query
+          required: false
+          schema:
+            type: boolean
       responses:
         "200":
           description: Kids.
@@ -3051,6 +3057,135 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Kid"
+        "500":
+          $ref: "#/components/responses/ServerError"
+    post:
+      operationId: createKid
+      tags: [Kids]
+      summary: Creates a kid. Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                sortOrder:
+                  type: integer
+      responses:
+        "201":
+          description: Kid created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    format: int64
+                  name:
+                    type: string
+                  sortOrder:
+                    type: integer
+        "400":
+          description: Empty or over-long name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`name_taken`: another active kid already has this name (compared without case)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/kids/{id}:
+    put:
+      operationId: updateKid
+      tags: [Kids]
+      summary: Updates a kid's name and sort order. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                sortOrder:
+                  type: integer
+      responses:
+        "204":
+          description: Kid updated.
+        "400":
+          description: Invalid id, or empty or over-long name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Kid not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`name_taken`: another active kid already has this name (compared without case)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          $ref: "#/components/responses/BodyTooLarge"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /api/kids/{id}/archive:
+    post:
+      operationId: archiveKid
+      tags: [Kids]
+      summary: Toggles archived state for a kid. Admin only.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "204":
+          description: Archive state toggled.
+        "400":
+          description: Invalid id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Kid not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: "`kid_not_empty`: one of the kid's two sub-accounts still has a balance. `name_taken` (on restore): another active kid took this name in the meantime."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           $ref: "#/components/responses/ServerError"
 

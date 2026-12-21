@@ -201,6 +201,9 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			// Kids savings
 			r.Get("/kids/balances", s.handleGetKidBalances)
 			r.Get("/kids", s.handleListKids)
+			r.With(requireAdmin).Post("/kids", s.handleCreateKid)
+			r.With(requireAdmin).Put("/kids/{id}", s.handleUpdateKid)
+			r.With(requireAdmin).Post("/kids/{id}/archive", s.handleArchiveKid)
 			r.With(requireAdmin).Patch("/kids/{id}/reported-balance", s.handleUpdateKidReportedBalance)
 			r.Get("/kids/{id}/ledger", s.handleGetKidLedger)
 			r.Post("/kids/{id}/entries", s.handleCreateKidLedgerEntry)

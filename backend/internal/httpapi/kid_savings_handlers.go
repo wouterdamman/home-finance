@@ -20,7 +20,10 @@ func (s *Server) handleListKids(w http.ResponseWriter, r *http.Request) {
 		ReportedBalanceCents *int64  `json:"reportedBalanceCents,omitempty"`
 		ReportedBalanceDate  *string `json:"reportedBalanceDate,omitempty"`
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,name,sort_order,archived_at,reported_balance_cents,reported_balance_date FROM kids WHERE archived_at IS NULL ORDER BY sort_order,id`)
+	// Archived kids are left out unless asked for: every picker wants the
+	// active ones, only the settings tab manages the archived ones too.
+	includeArchived := r.URL.Query().Get("includeArchived") == "true"
+	rows, err := s.pool.Query(r.Context(), `SELECT id,name,sort_order,archived_at,reported_balance_cents,reported_balance_date FROM kids WHERE $1 OR archived_at IS NULL ORDER BY sort_order,id`, includeArchived)
 	if err != nil {
 		dbError(w, "listKids", err)
 		return
@@ -60,6 +63,153 @@ type kidBalanceRow struct {
 	TotalCents           int64   `json:"totalCents"`
 	ReportedBalanceCents *int64  `json:"reportedBalanceCents,omitempty"`
 	ReportedBalanceDate  *string `json:"reportedBalanceDate,omitempty"`
+}
+
+// kidNameTaken reports whether another active kid already has this name. The
+// importer and the integrations API both find a kid by name, so two active
+// kids sharing one would make those lookups ambiguous.
+func (s *Server) kidNameTaken(ctx context.Context, name string, exceptID int64) (bool, error) {
+	var taken bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM kids WHERE lower(name)=lower($1) AND archived_at IS NULL AND id<>$2)`,
+		name, exceptID).Scan(&taken)
+	return taken, err
+}
+
+func (s *Server) handleCreateKid(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name      string `json:"name"`
+		SortOrder int    `json:"sortOrder"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	name, ok := requireName(w, body.Name)
+	if !ok {
+		return
+	}
+	taken, err := s.kidNameTaken(r.Context(), name, 0)
+	if err != nil {
+		dbError(w, "createKid.name", err)
+		return
+	}
+	if taken {
+		Error(w, http.StatusConflict, "name_taken", "another kid already has this name")
+		return
+	}
+	var id int64
+	if err := s.pool.QueryRow(r.Context(),
+		`INSERT INTO kids (name,sort_order) VALUES ($1,$2) RETURNING id`, name, body.SortOrder).Scan(&id); err != nil {
+		mapDBError(w, "createKid", err)
+		return
+	}
+	s.auditLog(r.Context(), "kid.create", "kid", id, map[string]any{"name": name})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "sortOrder": body.SortOrder})
+}
+
+func (s *Server) handleUpdateKid(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	var body struct {
+		Name      string `json:"name"`
+		SortOrder int    `json:"sortOrder"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	name, ok := requireName(w, body.Name)
+	if !ok {
+		return
+	}
+	taken, err := s.kidNameTaken(r.Context(), name, id)
+	if err != nil {
+		dbError(w, "updateKid.name", err)
+		return
+	}
+	if taken {
+		Error(w, http.StatusConflict, "name_taken", "another kid already has this name")
+		return
+	}
+	tag, err := s.pool.Exec(r.Context(), `UPDATE kids SET name=$2,sort_order=$3 WHERE id=$1`, id, name, body.SortOrder)
+	if err != nil {
+		mapDBError(w, "updateKid", err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		Error(w, http.StatusNotFound, "not_found", "kid not found")
+		return
+	}
+	s.auditLog(r.Context(), "kid.update", "kid", id, map[string]any{"name": name})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleArchiveKid toggles a kid between active and archived, like the other
+// master data.
+func (s *Server) handleArchiveKid(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathInt64(r, "id")
+	if !ok {
+		Error(w, http.StatusBadRequest, "bad_request", "invalid id")
+		return
+	}
+	ctx := r.Context()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		dbError(w, "archiveKid.begin", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	var name string
+	var archivedAt *time.Time
+	if err := tx.QueryRow(ctx, `UPDATE kids SET archived_at=CASE WHEN archived_at IS NULL THEN now() ELSE NULL END WHERE id=$1 RETURNING name, archived_at`, id).Scan(&name, &archivedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusNotFound, "not_found", "kid not found")
+			return
+		}
+		dbError(w, "archiveKid", err)
+		return
+	}
+	if archivedAt != nil {
+		// The balance screens leave archived kids out, so money still on
+		// either sub-account would drop out of sight. Checked per owner: a
+		// positive "theirs" must not hide behind a negative "ours".
+		var nonZero bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM kid_savings_ledger WHERE kid_id=$1 GROUP BY owner HAVING SUM(amount_cents) <> 0)`,
+			id).Scan(&nonZero); err != nil {
+			dbError(w, "archiveKid.balance", err)
+			return
+		}
+		if nonZero {
+			Error(w, http.StatusConflict, "kid_not_empty", "this kid's savings still have a balance; bring it to zero before archiving")
+			return
+		}
+	} else {
+		// Coming back from the archive must not create a second active kid
+		// with a name that was handed out in the meantime.
+		var taken bool
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM kids WHERE lower(name)=lower($1) AND archived_at IS NULL AND id<>$2)`,
+			name, id).Scan(&taken); err != nil {
+			dbError(w, "archiveKid.name", err)
+			return
+		}
+		if taken {
+			Error(w, http.StatusConflict, "name_taken", "another kid already has this name; rename one of them first")
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		dbError(w, "archiveKid.commit", err)
+		return
+	}
+	s.auditLog(ctx, archiveAction("kid", archivedAt), "kid", id, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // queryKidBalances is shared by the session API and the integration API so
