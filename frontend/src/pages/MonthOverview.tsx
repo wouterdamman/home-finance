@@ -17,7 +17,7 @@ import type { CreateSavingsWithdrawalInput } from '../api/hooks/usePeriods'
 import { useMe } from '../api/hooks/useMe'
 import { useUpdateIncome, useDeleteIncome, useCreateIncome } from '../api/hooks/useIncomes'
 import { useReplaceSplits } from '../api/hooks/useSplits'
-import { useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteKidLedgerEntry, useKids, usePotBalances, useKidBalances } from '../api/hooks/useSettings'
+import { isSavingsCategory, useCategories, usePots, useIncomeSources, useDeletePotEntry, useDeleteKidLedgerEntry, useKids, usePotBalances, useKidBalances } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import ReauthConfirmModal from '../components/ReauthConfirmModal'
 import { parseToCents } from '../lib/money'
@@ -189,6 +189,13 @@ export default function MonthOverview() {
   const categoryById = new Map((categories ?? []).map(c => [c.id, c] as const))
   const budgetLineLabel = (bl: typeof budgetLines[number]) =>
     bl.label ?? (bl.categoryId != null ? categoryById.get(bl.categoryId)?.name : undefined) ?? '—'
+  // The savings categories' lines are booked in the savings section, not
+  // here: they are left out of the table and shown as one read-only row, so
+  // the table still adds up to the month's expense total.
+  const isSavingsLine = (bl: typeof budgetLines[number]) => bl.categoryId != null && isSavingsCategory(categoryById.get(bl.categoryId))
+  const expenseLines = budgetLines.filter(bl => !isSavingsLine(bl))
+  const savingsLines = budgetLines.filter(isSavingsLine)
+  const savingsLinesCents = savingsLines.reduce((sum, bl) => sum + bl.effectiveCents, 0)
   const usedCategoryIds = new Set(budgetLines.map(bl => bl.categoryId).filter((id): id is number => id != null))
   // Child categories never get their own budget_lines row — their
   // transactions roll up into their parent's total (see category_rollup) —
@@ -199,7 +206,7 @@ export default function MonthOverview() {
     (categories ?? []).filter(c => c.parentId != null && usedCategoryIds.has(c.id)).map(c => c.parentId),
   )
   const availableCategories = (categories ?? []).filter(
-    c => !c.archivedAt && !c.parentId && !usedCategoryIds.has(c.id) && !parentIdsWithChildLine.has(c.id),
+    c => !c.archivedAt && !c.parentId && !isSavingsCategory(c) && !usedCategoryIds.has(c.id) && !parentIdsWithChildLine.has(c.id),
   )
   const usedIncomeSourceIds = new Set(incomes.filter(inc => inc.entryType === 'normal').map(inc => inc.sourceId).filter((id): id is number => id != null))
   const availableIncomeSources = (incomeSources ?? []).filter(s => !usedIncomeSourceIds.has(s.id))
@@ -396,7 +403,7 @@ export default function MonthOverview() {
   const potSplitName = (potId: number) => splits.find(s => s.potId === potId)?.potName ?? potNameById.get(potId) ?? '—'
   const potSplitAmount = (potId: number) => splits.find(s => s.potId === potId)?.projectedCents ?? 0
   const sortedIncomes = sortByMode(incomes, incomeSort, inc => inc.label ?? t('month.unknownSource', { id: inc.sourceId }), inc => inc.effectiveCents)
-  const sortedBudgetLines = sortByMode(budgetLines, expenseSort, budgetLineLabel, bl => bl.effectiveCents)
+  const sortedBudgetLines = sortByMode(expenseLines, expenseSort, budgetLineLabel, bl => bl.effectiveCents)
   const sortedSplitPotIds = sortByMode(splitPotIds, splitSort, potSplitName, potSplitAmount)
   const nonCarryoverTotal = Object.entries(currentSplits).reduce(
     (sum, [potId, pct]) => (carryoverPot && Number(potId) === carryoverPot.id) ? sum : sum + (Number(pct) || 0),
@@ -617,6 +624,13 @@ export default function MonthOverview() {
                 />
               )
             })}
+            {savingsLines.length > 0 && (
+              <MobileListRow
+                title={t('month.savingsDeposits')}
+                subtitle={t('month.savingsLineHint')}
+                trailing={<MoneyText cents={savingsLinesCents} fw={600} />}
+              />
+            )}
             {!isClosed && availableCategories.length > 0 && (
               <MobileListRow title={t('month.addCategory')} leftSection={<IconPlus size={16} />} onClick={() => setBudgetSheetOpen(true)} />
             )}
@@ -1087,6 +1101,16 @@ export default function MonthOverview() {
               </Table.Tr>
               )
             })}
+            {savingsLines.length > 0 && (
+              <Table.Tr>
+                <Table.Td>
+                  <Text size="sm">{t('month.savingsDeposits')}</Text>
+                  <Text size="xs" c="dimmed">{t('month.savingsLineHint')}</Text>
+                </Table.Td>
+                <Table.Td ta="right"><MoneyText cents={savingsLinesCents} /></Table.Td>
+                {!isClosed && <Table.Td w={60} />}
+              </Table.Tr>
+            )}
           </Table.Tbody>
           <Table.Tfoot>
             {!isClosed && availableCategories.length > 0 && (

@@ -37,9 +37,10 @@ interface Props {
 
 const parseCents = (v: number | string): number => parseToCents(String(v)) ?? 0
 
-// "Stortingen spaargeld": the mirror of the withdrawals card. Each row is a
-// transaction in the savings category with a pot or kid destination, so it
-// counts as an expense of the month and, once paid, lands in the pot.
+// "Stortingen spaargeld": the mirror of the withdrawals card, and the only
+// place savings are booked. Each row is a transaction in one of the hidden
+// savings categories, so it counts as an expense of the month and, once paid
+// with a pot or kid destination, lands there.
 export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits, totalCents, targetData: potKidData, externalCategoryId, defaultDate, cardStyle }: Props) {
   const { t } = useTranslation()
   const [target, setTarget] = useState<string | null>(null)
@@ -90,13 +91,15 @@ export default function SavingsDeposits({ periodId, isClosed, isMobile, deposits
     })
   }
 
+  // 'other' is a savings row without a destination, booked before this
+  // section existed: its description is all it has.
   const label = (d: SavingsDeposit) =>
-    d.kind === 'external' ? d.description
+    d.kind === 'external' || d.kind === 'other' ? d.description
     : d.kind === 'kid'
       ? `${d.kidName ?? ''} (${d.owner === 'theirs' ? t('kids.theirs') : t('kids.ours')})`
       : (d.potName ?? '')
   // An external row's description is its institution, already shown as label.
-  const note = (d: SavingsDeposit) => (d.kind === 'external' ? '' : d.description)
+  const note = (d: SavingsDeposit) => (d.kind === 'external' || d.kind === 'other' ? '' : d.description)
   const isExternal = selected?.kind === 'external'
 
 

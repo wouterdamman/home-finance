@@ -33,6 +33,11 @@ export interface Category {
   isExternalSavings?: boolean
 }
 
+// The savings categories are system categories behind the month page's
+// savings section: hidden from category lists, pickers and the expense table.
+export const isSavingsCategory = (c: Pick<Category, 'isSavingsDeposit' | 'isExternalSavings'> | undefined): boolean =>
+  !!c && (!!c.isSavingsDeposit || !!c.isExternalSavings)
+
 export interface IncomeSource {
   id: number
   name: string
@@ -76,17 +81,6 @@ export function useUpdateCategory() {
     // PUT replaces the whole row, so savingsPotId must always be sent.
     mutationFn: ({ id, ...body }: { id: number; name: string; defaultAmountCents: number; isItemized: boolean; includeInTemplate: boolean; parentId?: number | null; autofillActual?: boolean; savingsPotId: number | null }) =>
       api.put(`/api/categories/${id}`, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
-  })
-}
-
-// Settings › Savings: which category the month page's deposits book into, and
-// which one holds external savings. null means none.
-export function useUpdateSavingsSettings() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { savingsCategoryId: number | null; externalSavingsCategoryId: number | null }) =>
-      api.put('/api/savings-settings', body),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories'] }); invalidateDerivedTotals(qc); showSaved() },
   })
 }

@@ -5,7 +5,7 @@ import { modals } from '@mantine/modals'
 import { IconPlus, IconSearch, IconTrash, IconX } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import {
-  useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory, useDeleteCategory,
+  isSavingsCategory, useCategories, useCreateCategory, useUpdateCategory, useArchiveCategory, useDeleteCategory,
   usePots,
 } from '../../api/hooks/useSettings'
 import MoneyText from '../MoneyText'
@@ -54,7 +54,10 @@ function orderByHierarchy<T extends CategoryRow>(sorted: T[]): T[] {
 export default function CategoriesTab() {
   const { t } = useTranslation()
   const isMobile = useMediaQuery('(max-width: 47.99em)')
-  const { data, isLoading, isError, refetch } = useCategories()
+  const { data: allCategories, isLoading, isError, refetch } = useCategories()
+  // The savings categories are system categories, managed from the month
+  // page's savings section; they are not listed or offered as parent here.
+  const data = useMemo(() => allCategories?.filter(c => !isSavingsCategory(c)), [allCategories])
   const create = useCreateCategory()
   const update = useUpdateCategory()
   const archive = useArchiveCategory()
@@ -212,7 +215,7 @@ export default function CategoriesTab() {
             {rows.map(cat => (
               <MobileListRow
                 key={cat.id}
-                title={<>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}{cat.isSavingsDeposit && <Badge size="xs" color="teal" variant="light" ml="xs">{t('settings.savingsCategory')}</Badge>}{cat.isExternalSavings && <Badge size="xs" color="blue" variant="light" ml="xs">{t('settings.externalSavings')}</Badge>}</>}
+                title={<>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray" ml="xs">{t('settings.archived')}</Badge>}</>}
                 subtitle={[cat.isItemized && t('settings.itemized'), cat.includeInTemplate && t('settings.template')].filter(Boolean).join(' · ')}
                 trailing={<MoneyText cents={cat.defaultAmountCents} size="sm" />}
                 chevron
@@ -353,7 +356,7 @@ export default function CategoriesTab() {
                     </Table.Td>
                   </>
                 : <>
-                    <Table.Td>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}{cat.isSavingsDeposit && <Badge size="xs" color="teal" variant="light" ml="xs">{t('settings.savingsCategory')}</Badge>}{cat.isExternalSavings && <Badge size="xs" color="blue" variant="light" ml="xs">{t('settings.externalSavings')}</Badge>}</Table.Td>
+                    <Table.Td>{cat.parentId && '↳ '}{cat.name} {cat.archivedAt && <Badge size="xs" color="gray">{t('settings.archived')}</Badge>}</Table.Td>
                     <Table.Td ta="right"><MoneyText cents={cat.defaultAmountCents} size="sm" /></Table.Td>
                     <Table.Td ta="center">{cat.isItemized ? '✓' : ''}</Table.Td>
                     <Table.Td ta="center">{cat.includeInTemplate ? '✓' : '—'}</Table.Td>

@@ -42,8 +42,10 @@ export interface SavingsWithdrawal {
 // A deposit in the month page's savings section: a transaction in the savings
 // category with a pot or kid destination. id is the transaction id.
 // kind 'external' is a deposit outside the pots; description is the institution.
+// kind 'other' is a savings transaction without a destination, booked before
+// the savings section existed.
 export interface SavingsDeposit extends Omit<SavingsWithdrawal, 'kind'> {
-  kind: 'pot' | 'kid' | 'external'
+  kind: 'pot' | 'kid' | 'external' | 'other'
   status: 'expected' | 'paid'
   repeats: boolean
 }

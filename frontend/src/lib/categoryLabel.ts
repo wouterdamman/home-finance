@@ -8,9 +8,15 @@ import type { CategoryTotalsCategory } from '../api/types'
 // to say.
 export const UNCATEGORIZED_CATEGORY_ID = 0
 
+// The savings categories are hidden system categories; the endpoint reports
+// their lines together under this synthetic id.
+export const SAVINGS_CATEGORY_ID = -1
+
 export function categoryLabel(
   category: Pick<CategoryTotalsCategory, 'id' | 'name'>,
   t: (key: string) => string,
 ): string {
-  return category.id === UNCATEGORIZED_CATEGORY_ID ? t('trends.uncategorizedCategory') : category.name
+  if (category.id === UNCATEGORIZED_CATEGORY_ID) return t('trends.uncategorizedCategory')
+  if (category.id === SAVINGS_CATEGORY_ID) return t('trends.savingsCategory')
+  return category.name
 }

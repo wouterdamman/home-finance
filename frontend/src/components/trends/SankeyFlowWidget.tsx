@@ -3,7 +3,7 @@ import { Skeleton, Text, Select } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
 import { useTrendsIncomeSources, useTrendsCategoryTotals, useTrendsMonthlyTotals } from '../../api/hooks/usePeriods'
 import { incomeSourceLabel } from '../../lib/incomeSourceLabel'
-import { UNCATEGORIZED_CATEGORY_ID } from '../../lib/categoryLabel'
+import { categoryLabel, UNCATEGORIZED_CATEGORY_ID } from '../../lib/categoryLabel'
 import { monthNames } from '../../lib/monthNames'
 import { foldFlows, MAX_NODES_PER_SIDE, type FlowInput, type FoldedFlow } from '../../lib/sankeyLayout'
 import MoneyFlowSankey from './MoneyFlowSankey'
@@ -47,7 +47,7 @@ function SankeyFlowWidget({ year }: Props) {
       .filter((c) => c.id !== UNCATEGORIZED_CATEGORY_ID)
       .map((c) => ({
         key: `c${c.id}`,
-        label: c.name,
+        label: categoryLabel(c, t),
         kind: 'expense',
         cents: catData.entries.filter(inPeriod).reduce((sum, e) => sum + (e.values[String(c.id)] ?? 0), 0),
       }))

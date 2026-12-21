@@ -3538,7 +3538,8 @@ paths:
         when the budget line tracks_transactions, otherwise amount_cents - the same per-row CASE
         as domain.EffectiveExpenseCentsSQL, so summing a period's values across all categories
         reproduces that period's expenseTotalCents from /api/trends/monthly-totals. Only
-        categories with at least one budget line across all periods appear.
+        categories with at least one budget line across all periods appear. The savings and
+        external-savings categories are reported together under the synthetic id -1.
       responses:
         "200":
           description: Categories and their per-period values.

@@ -74,6 +74,8 @@ func scratchDB(t *testing.T, label string) *pgxpool.Pool {
 // an open month, a carryover entry, linked pot and kid deposits, a booked
 // withdrawal, a manual ledger entry, a locked year.
 const fixture = `
+-- Migrations create the savings system categories; the fixture brings its own.
+DELETE FROM categories;
 INSERT INTO years (year) VALUES (2090), (2091);
 INSERT INTO locked_years (year) VALUES (2090);
 
