@@ -96,8 +96,9 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 		AutofillActual     bool    `json:"autofillActual"`
 		SavingsPotID       *int64  `json:"savingsPotId"`
 		IsSavingsDeposit   bool    `json:"isSavingsDeposit"`
+		IsExternalSavings  bool    `json:"isExternalSavings"`
 	}
-	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual,savings_pot_id,is_savings_deposit FROM categories ORDER BY sort_order,id`)
+	rows, err := s.pool.Query(r.Context(), `SELECT id,name,default_amount_cents,is_itemized,include_in_template,sort_order,archived_at,parent_id,autofill_actual,savings_pot_id,is_savings_deposit,is_external_savings FROM categories ORDER BY sort_order,id`)
 	if err != nil {
 		dbError(w, "listCategories", err)
 		return
@@ -107,7 +108,7 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var ro row
 		var aa *time.Time
-		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual, &ro.SavingsPotID, &ro.IsSavingsDeposit); err != nil {
+		if err := rows.Scan(&ro.ID, &ro.Name, &ro.DefaultAmountCents, &ro.IsItemized, &ro.IncludeInTemplate, &ro.SortOrder, &aa, &ro.ParentID, &ro.AutofillActual, &ro.SavingsPotID, &ro.IsSavingsDeposit, &ro.IsExternalSavings); err != nil {
 			dbError(w, "listCategories.scan", err)
 			return
 		}
@@ -315,9 +316,6 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		ParentID           *int64 `json:"parentId"`
 		AutofillActual     bool   `json:"autofillActual"`
 		SavingsPotID       *int64 `json:"savingsPotId"`
-		// IsSavingsDeposit marks this category as the one the month page's
-		// savings section books into (nil leaves the flag as it is).
-		IsSavingsDeposit *bool `json:"isSavingsDeposit"`
 	}
 	body.IncludeInTemplate = true
 	if err := DecodeJSON(r, &body); err != nil {
@@ -326,10 +324,6 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	name, ok := requireName(w, body.Name)
 	if !ok {
-		return
-	}
-	if body.IsSavingsDeposit != nil && *body.IsSavingsDeposit && (!body.IsItemized || body.ParentID != nil) {
-		Error(w, http.StatusBadRequest, "bad_request", "the savings category must be itemized and not a subcategory")
 		return
 	}
 	if err := validateAmountCents(body.DefaultAmountCents); err != nil {
@@ -351,22 +345,7 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 	if !s.validateSavingsPot(r.Context(), w, body.IsItemized, body.SavingsPotID, samePtr(storedPotID, body.SavingsPotID)) {
 		return
 	}
-	ctx := r.Context()
-	dbTx, err := s.pool.Begin(ctx)
-	if err != nil {
-		dbError(w, "updateCategory begin", err)
-		return
-	}
-	defer dbTx.Rollback(ctx)
-	// At most one savings category: marking this one unmarks any other first,
-	// so the unique index never sees two.
-	if body.IsSavingsDeposit != nil && *body.IsSavingsDeposit {
-		if _, err := dbTx.Exec(ctx, `UPDATE categories SET is_savings_deposit=false WHERE is_savings_deposit AND id<>$1`, id); err != nil {
-			dbError(w, "updateCategory savings flag", err)
-			return
-		}
-	}
-	tag, err := dbTx.Exec(ctx, `UPDATE categories SET name=$2,default_amount_cents=$3,is_itemized=$4,include_in_template=$5,parent_id=$6,autofill_actual=$7,savings_pot_id=$8,is_savings_deposit=COALESCE($9,is_savings_deposit) WHERE id=$1`, id, name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.ParentID, body.AutofillActual, body.SavingsPotID, body.IsSavingsDeposit)
+	tag, err := s.pool.Exec(r.Context(), `UPDATE categories SET name=$2,default_amount_cents=$3,is_itemized=$4,include_in_template=$5,parent_id=$6,autofill_actual=$7,savings_pot_id=$8 WHERE id=$1`, id, name, body.DefaultAmountCents, body.IsItemized, body.IncludeInTemplate, body.ParentID, body.AutofillActual, body.SavingsPotID)
 	if err != nil {
 		mapDBError(w, "updateCategory", err)
 		return
@@ -375,11 +354,7 @@ func (s *Server) handleUpdateCategory(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, "not_found", "category not found")
 		return
 	}
-	if err := dbTx.Commit(ctx); err != nil {
-		dbError(w, "updateCategory commit", err)
-		return
-	}
-	s.auditLog(ctx, "category.update", "category", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "parentId": body.ParentID, "savingsPotId": body.SavingsPotID, "isSavingsDeposit": body.IsSavingsDeposit})
+	s.auditLog(r.Context(), "category.update", "category", id, map[string]any{"name": name, "defaultAmountCents": body.DefaultAmountCents, "isItemized": body.IsItemized, "parentId": body.ParentID, "savingsPotId": body.SavingsPotID})
 	w.WriteHeader(http.StatusNoContent)
 }
 

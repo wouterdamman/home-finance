@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,9 +38,13 @@ func (s *Server) handleCreateSavingsDeposit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body struct {
-		PotID       *int64  `json:"potId"`
-		KidID       *int64  `json:"kidId"`
-		Owner       string  `json:"owner"`
+		PotID *int64 `json:"potId"`
+		KidID *int64 `json:"kidId"`
+		Owner string `json:"owner"`
+		// External names an institution outside the household's pots (a
+		// broker, another bank). It books into the external-savings category
+		// with that name as description and no destination.
+		External    *string `json:"external"`
 		AmountCents int64   `json:"amountCents"`
 		Description string  `json:"description"`
 		EntryDate   *string `json:"entryDate"`
@@ -55,11 +60,27 @@ func (s *Server) handleCreateSavingsDeposit(w http.ResponseWriter, r *http.Reque
 		Error(w, http.StatusBadRequest, "invalid_status", "status must be expected or paid")
 		return
 	}
-	if (body.PotID == nil) == (body.KidID == nil) {
-		Error(w, http.StatusBadRequest, "bad_request", "exactly one of potId or kidId is required")
+	targets := 0
+	for _, set := range []bool{body.PotID != nil, body.KidID != nil, body.External != nil} {
+		if set {
+			targets++
+		}
+	}
+	if targets != 1 {
+		Error(w, http.StatusBadRequest, "bad_request", "exactly one of potId, kidId or external is required")
 		return
 	}
-	dest := &ledger.Destination{PotID: body.PotID, KidID: body.KidID}
+	var dest *ledger.Destination
+	description := body.Description
+	if body.External != nil {
+		description = strings.TrimSpace(*body.External)
+		if description == "" {
+			Error(w, http.StatusBadRequest, "bad_request", "external must name an institution")
+			return
+		}
+	} else {
+		dest = &ledger.Destination{PotID: body.PotID, KidID: body.KidID}
+	}
 	if body.KidID != nil {
 		if body.Owner != "ours" && body.Owner != "theirs" {
 			Error(w, http.StatusBadRequest, "bad_request", "owner must be ours or theirs")
@@ -103,8 +124,16 @@ func (s *Server) handleCreateSavingsDeposit(w http.ResponseWriter, r *http.Reque
 		Error(w, refusal.status, refusal.code, refusal.msg)
 		return
 	}
-	categoryID, err := ensureSavingsDepositLine(ctx, dbTx, periodID)
+	var categoryID int64
+	if body.External != nil {
+		categoryID, err = ensureExternalSavingsLine(ctx, dbTx, periodID)
+	} else {
+		categoryID, err = ensureSavingsDepositLine(ctx, dbTx, periodID)
+	}
 	switch {
+	case errors.Is(err, errNoExternalCategory):
+		Error(w, http.StatusConflict, "no_external_savings_category", "no category is marked for external savings")
+		return
 	case errors.Is(err, errSavingsCategoryNested):
 		Error(w, http.StatusConflict, "savings_category_nested", "the savings category must not be a subcategory")
 		return
@@ -115,7 +144,7 @@ func (s *Server) handleCreateSavingsDeposit(w http.ResponseWriter, r *http.Reque
 		dbError(w, "handleCreateSavingsDeposit category", err)
 		return
 	}
-	id, view, err := insertTransaction(ctx, dbTx, periodID, categoryID, body.AmountCents, body.Description, body.EntryDate, status, body.Repeats, dest)
+	id, view, err := insertTransaction(ctx, dbTx, periodID, categoryID, body.AmountCents, description, body.EntryDate, status, body.Repeats, dest)
 	if err != nil {
 		if destinationRefusal(w, err) {
 			return
@@ -127,8 +156,8 @@ func (s *Server) handleCreateSavingsDeposit(w http.ResponseWriter, r *http.Reque
 		dbError(w, "handleCreateSavingsDeposit commit", err)
 		return
 	}
-	s.auditLog(ctx, "savings_deposit.create", "transaction", id, map[string]any{"periodId": periodID, "categoryId": categoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.EntryDate, "status": status, "repeats": body.Repeats, "destination": dest})
-	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": categoryID, "amountCents": body.AmountCents, "description": body.Description, "txDate": body.EntryDate, "status": status, "repeats": body.Repeats, "destination": view})
+	s.auditLog(ctx, "savings_deposit.create", "transaction", id, map[string]any{"periodId": periodID, "categoryId": categoryID, "amountCents": body.AmountCents, "description": description, "txDate": body.EntryDate, "status": status, "repeats": body.Repeats, "destination": dest})
+	JSON(w, http.StatusCreated, map[string]any{"id": id, "periodId": periodID, "categoryId": categoryID, "amountCents": body.AmountCents, "description": description, "txDate": body.EntryDate, "status": status, "repeats": body.Repeats, "destination": view})
 }
 
 // ensureSavingsDepositLine returns the savings-deposit category's id, creating
@@ -149,29 +178,58 @@ func ensureSavingsDepositLine(ctx context.Context, dbTx pgx.Tx, periodID int64) 
 	if err := dbTx.QueryRow(ctx, `SELECT id, parent_id IS NOT NULL FROM categories WHERE is_savings_deposit`).Scan(&categoryID, &nested); err != nil {
 		return 0, err
 	}
+	return categoryID, ensureTrackingLine(ctx, dbTx, periodID, categoryID, nested)
+}
+
+// errNoExternalCategory means Settings marked no category for external savings.
+var errNoExternalCategory = errors.New("no external savings category")
+
+// ensureExternalSavingsLine returns the external-savings category's id and makes
+// sure the period has a tracking budget line for it. Unlike the pots' savings
+// category it is never created here: its institutions are its description
+// presets, which only exist once someone set the category up in Settings.
+func ensureExternalSavingsLine(ctx context.Context, dbTx pgx.Tx, periodID int64) (int64, error) {
+	var categoryID int64
+	var nested bool
+	err := dbTx.QueryRow(ctx, `SELECT id, parent_id IS NOT NULL FROM categories WHERE is_external_savings`).Scan(&categoryID, &nested)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errNoExternalCategory
+	}
+	if err != nil {
+		return 0, err
+	}
+	return categoryID, ensureTrackingLine(ctx, dbTx, periodID, categoryID, nested)
+}
+
+// ensureTrackingLine adds the period's budget line for categoryID when it has
+// none, and refuses a category whose transactions would not count: a
+// subcategory, or a line that does not sum its transactions.
+func ensureTrackingLine(ctx context.Context, dbTx pgx.Tx, periodID, categoryID int64, nested bool) error {
 	if nested {
-		return 0, errSavingsCategoryNested
+		return errSavingsCategoryNested
 	}
 	if _, err := dbTx.Exec(ctx,
 		`INSERT INTO budget_lines (period_id, category_id, amount_cents, tracks_transactions, sort_order)
 		 VALUES ($1, $2, 0, true, COALESCE((SELECT MAX(sort_order)+1 FROM budget_lines WHERE period_id=$1),0))
 		 ON CONFLICT (period_id, category_id) DO NOTHING`,
 		periodID, categoryID); err != nil {
-		return 0, err
+		return err
 	}
 	var tracks bool
 	if err := dbTx.QueryRow(ctx, `SELECT tracks_transactions FROM budget_lines WHERE period_id=$1 AND category_id=$2`, periodID, categoryID).Scan(&tracks); err != nil {
-		return 0, err
+		return err
 	}
 	if !tracks {
-		return 0, errSavingsLineNotTracked
+		return errSavingsLineNotTracked
 	}
-	return categoryID, nil
+	return nil
 }
 
 // savingsDeposit is a deposit row in the savings section: a transaction in the
 // savings-deposit category with a pot (Kind "pot") or kid (Kind "kid")
-// destination. ID is the transaction id; Status is expected or paid.
+// destination, or one in the external-savings category (Kind "external", the
+// institution is its description). ID is the transaction id; Status is
+// expected or paid.
 type savingsDeposit struct {
 	ID          int64   `json:"id"`
 	Kind        string  `json:"kind"`
@@ -187,23 +245,24 @@ type savingsDeposit struct {
 	Repeats     bool    `json:"repeats"`
 }
 
-// bookedDeposits lists a period's savings-section deposits: transactions in the
-// savings-deposit category that have a destination, expected and paid, oldest
-// first.
+// bookedDeposits lists a period's savings-section deposits, expected and paid,
+// oldest first: transactions in the savings-deposit category that have a
+// destination, and every transaction in the external-savings category.
 func bookedDeposits(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, periodID int64) ([]savingsDeposit, error) {
 	rows, err := q.Query(ctx, `
 		SELECT t.id,
-		  CASE WHEN t.dest_pot_id IS NOT NULL THEN 'pot' ELSE 'kid' END,
+		  CASE WHEN c.is_external_savings THEN 'external' WHEN t.dest_pot_id IS NOT NULL THEN 'pot' ELSE 'kid' END,
 		  t.dest_pot_id, pt.name, t.dest_kid_id, k.name, t.dest_kid_owner,
 		  t.amount_cents, t.description, t.tx_date, t.status, t.repeats
 		FROM transactions t
-		JOIN categories c ON c.id=t.category_id AND c.is_savings_deposit
+		JOIN categories c ON c.id=t.category_id
 		LEFT JOIN pots pt ON pt.id=t.dest_pot_id
 		LEFT JOIN kids k ON k.id=t.dest_kid_id
 		WHERE t.period_id=$1
-		  AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL)
+		  AND ((c.is_savings_deposit AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL))
+		       OR c.is_external_savings)
 		ORDER BY t.tx_date, t.id`, periodID)
 	if err != nil {
 		return nil, err
@@ -222,4 +281,73 @@ func bookedDeposits(ctx context.Context, q interface {
 		out = append(out, sd)
 	}
 	return out, rows.Err()
+}
+
+// handleUpdateSavingsSettings sets which category is the savings category
+// (pots and kids) and which is the external-savings category, from Settings ›
+// Savings. A null id means none. Both must be itemized top-level categories
+// that are not archived, and they must differ.
+func (s *Server) handleUpdateSavingsSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SavingsCategoryID         *int64 `json:"savingsCategoryId"`
+		ExternalSavingsCategoryID *int64 `json:"externalSavingsCategoryId"`
+	}
+	if err := DecodeJSON(r, &body); err != nil {
+		badRequest(w, err)
+		return
+	}
+	if body.SavingsCategoryID != nil && body.ExternalSavingsCategoryID != nil && *body.SavingsCategoryID == *body.ExternalSavingsCategoryID {
+		Error(w, http.StatusBadRequest, "bad_request", "the savings and external savings categories must differ")
+		return
+	}
+	ctx := r.Context()
+	dbTx, err := s.pool.Begin(ctx)
+	if err != nil {
+		dbError(w, "updateSavingsSettings begin", err)
+		return
+	}
+	defer dbTx.Rollback(ctx)
+	for _, id := range []*int64{body.SavingsCategoryID, body.ExternalSavingsCategoryID} {
+		if id == nil {
+			continue
+		}
+		var ok bool
+		err := dbTx.QueryRow(ctx, `SELECT is_itemized AND parent_id IS NULL AND archived_at IS NULL FROM categories WHERE id=$1`, *id).Scan(&ok)
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusBadRequest, "bad_request", "category not found")
+			return
+		}
+		if err != nil {
+			dbError(w, "updateSavingsSettings lookup", err)
+			return
+		}
+		if !ok {
+			Error(w, http.StatusBadRequest, "bad_request", "a savings category must be itemized, top-level and not archived")
+			return
+		}
+	}
+	// Clear first, then set: the one-per-flag unique indexes are checked row
+	// by row, so moving a flag inside one UPDATE could trip them.
+	if _, err := dbTx.Exec(ctx, `UPDATE categories SET is_savings_deposit=false, is_external_savings=false WHERE is_savings_deposit OR is_external_savings`); err != nil {
+		dbError(w, "updateSavingsSettings clear", err)
+		return
+	}
+	if body.SavingsCategoryID != nil {
+		if _, err := dbTx.Exec(ctx, `UPDATE categories SET is_savings_deposit=true WHERE id=$1`, *body.SavingsCategoryID); err != nil {
+			dbError(w, "updateSavingsSettings savings", err)
+			return
+		}
+	}
+	if body.ExternalSavingsCategoryID != nil {
+		if _, err := dbTx.Exec(ctx, `UPDATE categories SET is_external_savings=true WHERE id=$1`, *body.ExternalSavingsCategoryID); err != nil {
+			dbError(w, "updateSavingsSettings external", err)
+			return
+		}
+	}
+	if err := dbTx.Commit(ctx); err != nil {
+		dbError(w, "updateSavingsSettings commit", err)
+		return
+	}
+	s.auditLog(ctx, "savings_settings.update", "category", 0, map[string]any{"savingsCategoryId": body.SavingsCategoryID, "externalSavingsCategoryId": body.ExternalSavingsCategoryID})
+	w.WriteHeader(http.StatusNoContent)
 }

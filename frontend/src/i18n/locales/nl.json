@@ -229,6 +229,7 @@
     "savingsDeposits": "Stortingen spaargeld",
     "addDeposit": "Storting toevoegen",
     "depositTarget": "Naar",
+    "groupExternal": "Extern",
     "noDeposits": "Geen stortingen geboekt",
     "totalDeposits": "Totaal stortingen",
     "depositRepeats": "Elke maand",
@@ -337,7 +338,7 @@
     "itemized": "Gedetailleerd",
     "autofillActual": "Automatisch invullen",
     "savingsCategory": "Spaarcategorie",
-    "savingsCategoryHint": "Stortingen spaargeld op de maandpagina worden in deze categorie geboekt. Er is er maar één; aanzetten haalt het vinkje bij een andere weg. Moet uitgesplitst zijn en geen subcategorie.",
+    "externalSavings": "Extern sparen",
     "autofillActualHint": "Bij een nieuwe maand alvast invullen: bij Uitgesplitst worden de vorige-maand-transacties gekopieerd, anders wordt het standaardbedrag ingevuld",
     "manageSuggestions": "Omschrijving-suggesties beheren",
     "suggestions": "Suggesties",
@@ -437,7 +438,8 @@
     "presetTarget": "Bestemming",
     "paletteDesc_vivid": "Merkkleuren die het thema volgen",
     "paletteDesc_pastel": "Zachtere tinten van dezelfde kleuren",
-    "paletteDesc_okabeIto": "Geschikt bij kleurenblindheid"
+    "paletteDesc_okabeIto": "Geschikt bij kleurenblindheid",
+    "savings": "Sparen"
   },
   "theme": {
     "title": "Thema",
@@ -567,5 +569,25 @@
     "nextYearReady": "{{year}} en januari {{year}} staan klaar.",
     "goToJanuary": "Naar januari {{year}}",
     "totals": "Maandtotalen"
+  },
+  "savingsSettings": {
+    "intro": "Hier stel je in waar je stortingen landen. Op de maandpagina boek je ze daarna in één sectie, Stortingen spaargeld. Een storting telt als uitgave van die maand.",
+    "potsTitle": "Potjes en kinderen",
+    "potsSubtitle": "Geld dat naar een spaarpotje of kinderrekening gaat",
+    "savingsCategoryHint": "Je bestaande categorie. Alleen uitgesplitste hoofdcategorieën staan in de lijst. De naam pas je aan bij Categorieën.",
+    "none": "Geen",
+    "destinations": "Waar je naartoe kunt storten",
+    "kids": "Kinderen",
+    "destinationsHint": "Deze lijst komt uit Potjes en Sparen kinderen. Een nieuw potje verschijnt hier vanzelf.",
+    "externalSubtitle": "Geld dat naar een andere partij gaat, zonder potje in de app",
+    "externalCategory": "Categorie voor extern sparen",
+    "pickExternalFirst": "Kies eerst een categorie, daarna voeg je instellingen toe.",
+    "institutions": "Instellingen",
+    "noInstitutions": "Nog geen instellingen",
+    "newInstitution": "Nieuwe instelling",
+    "newInstitutionPlaceholder": "Nieuwe instelling, bijv. Meesman",
+    "renameLabel": "{{name}} hernoemen",
+    "deleteLabel": "{{name}} verwijderen",
+    "renameHint": "Hernoemen geldt voor nieuwe stortingen. Wat al geboekt is houdt de oude naam."
   }
 }

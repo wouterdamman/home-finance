@@ -217,6 +217,7 @@ export default function MonthOverview() {
       deposits={savingsDeposits ?? []}
       totalCents={depositsTotalCents ?? 0}
       targetData={withdrawalSourceData}
+      externalCategoryId={(categories ?? []).find(c => c.isExternalSavings && !c.archivedAt)?.id ?? null}
       defaultDate={defaultWdDate}
       cardStyle={cardStyle}
     />

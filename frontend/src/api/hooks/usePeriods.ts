@@ -138,7 +138,10 @@ export function useCreateSavingsWithdrawal(periodId: number) {
   })
 }
 
-export type CreateSavingsDepositInput = CreateSavingsWithdrawalInput & {
+export type CreateSavingsDepositInput = (
+  | CreateSavingsWithdrawalInput
+  | ({ external: string } & SavingsWithdrawalCommon)
+) & {
   status: 'expected' | 'paid'
   repeats: boolean
 }

@@ -84,6 +84,13 @@ func sdKeepSavingsCategory(t *testing.T, pool *pgxpool.Pool) {
 	})
 }
 
+// sdSettings saves Settings › Savings: the savings and external category.
+func sdSettings(c *apiClient, savings, external *int64) *http.Response {
+	return c.do(http.MethodPut, "/api/savings-settings", map[string]any{
+		"savingsCategoryId": savings, "externalSavingsCategoryId": external,
+	})
+}
+
 func TestSavingsDepositBooksPotAndKid(t *testing.T) {
 	srv, pool := newIntegrationServer(t)
 	c := newAPIClient(t, srv)
@@ -229,17 +236,24 @@ func TestSavingsDepositUsesMarkedCategory(t *testing.T) {
 	wipeTestYear(t, pool, 2052)
 	t.Cleanup(func() { pool.Exec(ctx, `DELETE FROM categories WHERE id=$1`, catID) })
 
-	// A subcategory or non-itemized category cannot be marked.
-	resp := c.do(http.MethodPut, "/api/categories/"+strconv.FormatInt(catID, 10), map[string]any{
-		"name": "ZTest Savings 2052", "isItemized": false, "isSavingsDeposit": true,
-	})
+	var external *int64
+	_ = pool.QueryRow(ctx, `SELECT id FROM categories WHERE is_external_savings`).Scan(&external)
+
+	// A non-itemized category cannot be chosen.
+	pool.Exec(ctx, `UPDATE categories SET is_itemized=false WHERE id=$1`, catID)
+	resp := sdSettings(c, &catID, external)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("mark non-itemized: want 400, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
-	resp = c.do(http.MethodPut, "/api/categories/"+strconv.FormatInt(catID, 10), map[string]any{
-		"name": "ZTest Savings 2052", "isItemized": true, "isSavingsDeposit": true,
-	})
+	pool.Exec(ctx, `UPDATE categories SET is_itemized=true WHERE id=$1`, catID)
+	// The same category cannot be both.
+	resp = sdSettings(c, &catID, &catID)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("same category twice: want 400, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = sdSettings(c, &catID, external)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("mark category: want 204, got %d", resp.StatusCode)
 	}
@@ -247,13 +261,13 @@ func TestSavingsDepositUsesMarkedCategory(t *testing.T) {
 	if n := sdScalar(t, pool, `SELECT count(*) FROM categories WHERE is_savings_deposit`); n != 1 {
 		t.Fatalf("marked categories = %d, want 1", n)
 	}
-	// An update without the field leaves the mark alone.
+	// A category edit leaves the mark alone.
 	resp = c.do(http.MethodPut, "/api/categories/"+strconv.FormatInt(catID, 10), map[string]any{
 		"name": "ZTest Savings 2052", "isItemized": true,
 	})
 	resp.Body.Close()
 	if n := sdScalar(t, pool, `SELECT count(*) FROM categories WHERE is_savings_deposit AND id=$1`, catID); n != 1 {
-		t.Fatalf("mark lost on update without isSavingsDeposit")
+		t.Fatalf("mark lost on category update")
 	}
 
 	p := createTestPeriod(t, c, 2052, 9)
@@ -272,5 +286,76 @@ func TestSavingsDepositUsesMarkedCategory(t *testing.T) {
 	// An expected deposit has no ledger row yet.
 	if n := sdScalar(t, pool, `SELECT count(*) FROM pot_ledger WHERE pot_id=$1`, potID); n != 0 {
 		t.Fatalf("ledger rows for expected deposit = %d, want 0", n)
+	}
+}
+
+func TestSavingsDepositExternal(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	ctx := context.Background()
+	var before *int64
+	_ = pool.QueryRow(ctx, `SELECT id FROM categories WHERE is_external_savings`).Scan(&before)
+	var catID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO categories (name, is_itemized) VALUES ('ZTest External 2052', true) RETURNING id`).Scan(&catID); err != nil {
+		t.Fatalf("create category: %v", err)
+	}
+	t.Cleanup(func() {
+		pool.Exec(ctx, `DELETE FROM categories WHERE id=$1`, catID)
+		if before != nil {
+			pool.Exec(ctx, `UPDATE categories SET is_external_savings=true WHERE id=$1`, *before)
+		}
+	})
+	wipeTestYear(t, pool, 2052)
+	p := createTestPeriod(t, c, 2052, 11)
+
+	// Without a marked category the deposit is refused.
+	pool.Exec(ctx, `UPDATE categories SET is_external_savings=false WHERE is_external_savings`)
+	resp := sdPost(c, p, map[string]any{"external": "Broker", "amountCents": 5000, "entryDate": "2052-11-03"})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("no external category: want 409, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	var savings *int64
+	_ = pool.QueryRow(ctx, `SELECT id FROM categories WHERE is_savings_deposit`).Scan(&savings)
+	if savings != nil && *savings == catID {
+		savings = nil
+	}
+	resp = sdSettings(c, savings, &catID)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("mark external: want 204, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	if savings != nil && sdScalar(t, pool, `SELECT count(*) FROM categories WHERE is_savings_deposit AND id=$1`, *savings) != 1 {
+		t.Fatalf("savings mark lost when setting external")
+	}
+
+	resp = sdPost(c, p, map[string]any{"external": "  Broker ", "amountCents": 5000, "entryDate": "2052-11-03"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("external deposit: want 201, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	resp = sdPost(c, p, map[string]any{"external": "Broker", "potId": 1, "amountCents": 5000, "entryDate": "2052-11-03"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("external plus pot: want 400, got %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	var ov struct {
+		ExpenseTotalCents  int64 `json:"expenseTotalCents"`
+		DepositsTotalCents int64 `json:"depositsTotalCents"`
+		SavingsDeposits    []struct {
+			Kind        string `json:"kind"`
+			Description string `json:"description"`
+			AmountCents int64  `json:"amountCents"`
+		} `json:"savingsDeposits"`
+	}
+	resp = c.do(http.MethodGet, "/api/periods/"+strconv.FormatInt(p, 10)+"/overview", nil)
+	c.decode(resp, &ov)
+	if len(ov.SavingsDeposits) != 1 || ov.SavingsDeposits[0].Kind != "external" || ov.SavingsDeposits[0].Description != "Broker" {
+		t.Fatalf("deposits = %+v, want one external Broker row", ov.SavingsDeposits)
+	}
+	if ov.ExpenseTotalCents != 5000 || ov.DepositsTotalCents != 5000 {
+		t.Fatalf("expense/deposits = %d/%d, want 5000/5000", ov.ExpenseTotalCents, ov.DepositsTotalCents)
 	}
 }
