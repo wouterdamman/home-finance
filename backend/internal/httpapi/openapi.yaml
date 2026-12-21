@@ -570,6 +570,54 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
 
+  /api/periods/{id}/reconcile:
+    post:
+      operationId: reconcilePeriod
+      tags: [Periods]
+      summary: Compares a bank CSV export (ING current account or credit card) with the month. Bank rows are compared over the dates the month's own dated bookings cover (the calendar month when it has none). The file is not stored and nothing in the month changes.
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: The comparison. Pairs agree on direction and exact amount; dateDiffers flags a pair more than five days apart. A bankOnly row may carry hint own_transfer or card_payment.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  bankRows: { type: integer }
+                  outsideMonth: { type: integer }
+                  matched: { type: array, items: { type: object } }
+                  bankOnly: { type: array, items: { type: object } }
+                  appOnly: { type: array, items: { type: object } }
+        "400":
+          description: "`reconcile_invalid`: not a bank export this app reads (the message says why). `bad_request`: missing or oversized file."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Period not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
   /api/periods/{id}/close:
     post:
       operationId: closePeriod

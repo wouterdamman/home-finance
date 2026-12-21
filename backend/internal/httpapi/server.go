@@ -123,6 +123,7 @@ func NewServer(cfg *config.Config, pool *pgxpool.Pool, sm *scs.SessionManager, o
 			r.Get("/periods", s.handleListPeriods)
 			r.Post("/periods", s.handleCreatePeriod)
 			r.Get("/periods/{id}/overview", s.handleGetPeriodOverview)
+			r.Post("/periods/{id}/reconcile", s.handleReconcilePeriod)
 			r.With(requireAdmin).Post("/periods/{id}/close", s.handleClosePeriod)
 			r.With(requireAdmin).Post("/periods/{id}/reopen", s.handleReopenPeriod)
 			r.With(requireAdmin).Delete("/periods/{id}", s.handleDeletePeriod)
