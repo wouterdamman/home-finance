@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0](https://github.com/wouterdamman/home-finance/compare/v3.1.0...v3.2.0) (2026-12-21)
+
+
+### Features
+
+* expected bookings no longer count toward the month's totals ([#332](https://github.com/wouterdamman/home-finance/issues/332)) ([92566d6](https://github.com/wouterdamman/home-finance/commit/92566d69571456e43d7d426922b626823d34f859))
+
 ## [3.1.0](https://github.com/wouterdamman/home-finance/compare/v3.0.0...v3.1.0) (2026-12-21)
 
 
