@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.0](https://github.com/wouterdamman/home-finance/compare/v2.5.0...v2.6.0) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deploy:** stop digest-pinning the web image ([#315](https://github.com/wouterdamman/home-finance/issues/315)) ([e625100](https://github.com/wouterdamman/home-finance/commit/e6251001c5eb1f35cf723be314faea5ee3cdb88b))
+
 ## [2.5.0](https://github.com/wouterdamman/home-finance/compare/v2.4.0...v2.5.0) (2026-12-21)
 
 
