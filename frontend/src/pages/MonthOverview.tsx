@@ -188,8 +188,15 @@ export default function MonthOverview() {
   const usedCategoryIds = new Set(budgetLines.map(bl => bl.categoryId).filter((id): id is number => id != null))
   // Child categories never get their own budget_lines row — their
   // transactions roll up into their parent's total (see category_rollup) —
-  // so they're not selectable here.
-  const availableCategories = (categories ?? []).filter(c => !c.archivedAt && !c.parentId && !usedCategoryIds.has(c.id))
+  // so they're not selectable here. A child can still own a line from before
+  // it was nested; its parent is then left out too, because both lines
+  // together would count the child's transactions twice (the server refuses it).
+  const parentIdsWithChildLine = new Set(
+    (categories ?? []).filter(c => c.parentId != null && usedCategoryIds.has(c.id)).map(c => c.parentId),
+  )
+  const availableCategories = (categories ?? []).filter(
+    c => !c.archivedAt && !c.parentId && !usedCategoryIds.has(c.id) && !parentIdsWithChildLine.has(c.id),
+  )
   const usedIncomeSourceIds = new Set(incomes.filter(inc => inc.entryType === 'normal').map(inc => inc.sourceId).filter((id): id is number => id != null))
   const availableIncomeSources = (incomeSources ?? []).filter(s => !usedIncomeSourceIds.has(s.id))
   const incomeSourceById = new Map((incomeSources ?? []).map(s => [s.id, s] as const))

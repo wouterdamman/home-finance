@@ -62,14 +62,21 @@ func findTemplateSourcePeriod(ctx context.Context, q querier, year, month, exclu
 // copyPeriodTemplate copies budget lines, pot splits, income entries, and income transactions
 // from a source period to a destination period, respecting template-only flags.
 func (s *Server) copyPeriodTemplate(ctx context.Context, q querier, destPeriodID, srcPeriodID int64, destYear, destMonth int) error {
-	// Copy budget lines (respecting include_in_template flag on categories)
+	// Copy budget lines (respecting include_in_template flag on categories).
+	// A child category's line stays behind when its parent's line is copied
+	// too: the parent line already sums the child's transactions
+	// (category_rollup), so both together count them twice.
 	if _, err := q.Exec(ctx, `
 		INSERT INTO budget_lines (period_id,category_id,label,amount_cents,tracks_transactions,sort_order)
 		SELECT $1,bl.category_id,bl.label,CASE WHEN COALESCE(c.autofill_actual,false) THEN COALESCE(c.default_amount_cents,0) ELSE 0 END,COALESCE(c.is_itemized,false),bl.sort_order
 		FROM budget_lines bl
 		LEFT JOIN categories c ON c.id = bl.category_id
 		WHERE bl.period_id=$2
-		AND (bl.category_id IS NULL OR bl.category_id IN (SELECT id FROM categories WHERE include_in_template=true))`,
+		AND (bl.category_id IS NULL OR bl.category_id IN (SELECT id FROM categories WHERE include_in_template=true))
+		AND NOT EXISTS (
+			SELECT 1 FROM budget_lines pl JOIN categories pc ON pc.id = pl.category_id
+			WHERE pl.period_id = bl.period_id AND pl.category_id = c.parent_id
+			AND pc.include_in_template AND pc.archived_at IS NULL)`,
 		destPeriodID, srcPeriodID); err != nil {
 		return err
 	}
@@ -1277,6 +1284,22 @@ func (s *Server) handleCreateBudgetLine(w http.ResponseWriter, r *http.Request) 
 		}
 		if hasParent {
 			Error(w, http.StatusBadRequest, "bad_request", "cannot create a budget line for a child category; use its parent")
+			return
+		}
+		// A child can still own a line from before it was nested. The parent's
+		// line sums the child's transactions too, so both in one month would
+		// count them twice.
+		var childHasLine bool
+		if err := s.pool.QueryRow(r.Context(), `
+			SELECT EXISTS(
+				SELECT 1 FROM budget_lines bl JOIN categories c ON c.id = bl.category_id
+				WHERE bl.period_id=$1 AND c.parent_id=$2)`, periodID, *body.CategoryID).Scan(&childHasLine); err != nil {
+			dbError(w, "handleCreateBudgetLine child lines", err)
+			return
+		}
+		if childHasLine {
+			Error(w, http.StatusConflict, "in_use",
+				"a subcategory of this category already has a budget line in this month; remove that line first")
 			return
 		}
 	}
