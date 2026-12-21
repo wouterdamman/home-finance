@@ -84,7 +84,8 @@ export default function PotDetail() {
   const [addSheetOpen, setAddSheetOpen] = useState(false)
   const [editingEntryId, setEditingEntryId] = useState<number | null>(null)
   const [editAmount, setEditAmount] = useState<number | string>('')
-  const [bookInMonth, setBookInMonth] = useState(false)
+  // null until the user touches the switch: the default then follows the pot (see bookInMonth below).
+  const [bookInMonthChoice, setBookInMonth] = useState<boolean | null>(null)
   const [bookPeriodId, setBookPeriodId] = useState<string | null>(null)
   const bookYear = entryDate ? dayjs(entryDate).year() : dayjs().year()
   const { data: bookYearPeriods } = usePeriods(bookYear)
@@ -94,6 +95,9 @@ export default function PotDetail() {
   const pot = pots?.find((p) => p.id === potId)
   if (!pot) return <Alert color="yellow">{t('pots.notFound')}</Alert>
 
+  // A withdrawal counts toward a month's surplus only when it is booked into
+  // that month, so that is the default. The carryover pot cannot be booked into a month.
+  const bookInMonth = bookInMonthChoice ?? pot.kind !== 'carryover'
   const entries = ledger ?? []
   // An opening balance can only start an empty ledger (the server answers 409 otherwise).
   const canOpenBalance = entries.length === 0
