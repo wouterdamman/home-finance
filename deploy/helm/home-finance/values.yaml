@@ -19,7 +19,7 @@ replicaCount: 1
 web:
   image:
     repository: ghcr.io/wouterdamman/home-finance-web
-    tag: 2.5.0@sha256:5788ace908755271d63292198230fc1f4c4337223dd9c7a03002a5330d5384ae # x-release-please-version
+    tag: 2.5.0 # x-release-please-version
   replicaCount: 1
   resources:
     requests:
