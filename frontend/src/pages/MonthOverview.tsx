@@ -6,7 +6,7 @@ import {
   SimpleGrid,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../components/DateInput'
 import { modals } from '@mantine/modals'
 import { IconTrash, IconX, IconDotsVertical, IconPlus, IconPencil, IconArrowsSort } from '@tabler/icons-react'
 import { notifications } from '@mantine/notifications'

@@ -5,7 +5,7 @@ import {
   NumberInput, ActionIcon, Stack, Paper, TextInput, Select, Progress, Switch,
 } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
-import { DateInput } from '@mantine/dates'
+import DateInput from '../components/DateInput'
 import { AreaChart } from '@mantine/charts'
 import { modals } from '@mantine/modals'
 import { IconTrash, IconPlus, IconPencil, IconCheck, IconX } from '@tabler/icons-react'
