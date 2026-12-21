@@ -293,3 +293,22 @@ func TestCloseRefusedWhilePreviousMonthOpen(t *testing.T) {
 	wantStatus(t, c, closePeriod(t, c, marchID), "close March", http.StatusNoContent, "")
 	wantStatus(t, c, closePeriod(t, c, aprilID), "close April after March", http.StatusNoContent, "")
 }
+
+// buffer), so it cannot change once the pot holds history.
+func TestPotKindLockedOnceInUse(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	ctx := context.Background()
+
+	usedID := createTestPot(t, pool, "ZTest Kind Used", "normal", 900)
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO pot_ledger (pot_id,entry_type,amount_cents,description,entry_date) VALUES ($1,'adjustment',500,'ZTest',CURRENT_DATE)`, usedID); err != nil {
+		t.Fatalf("insert ledger row: %v", err)
+	}
+	path := "/api/pots/" + strconv.FormatInt(usedID, 10)
+	resp := c.do(http.MethodPut, path, map[string]any{"name": "ZTest Kind Used", "kind": "carryover", "sortOrder": 900})
+	wantStatus(t, c, resp, "change kind of a pot with history", http.StatusConflict, "in_use")
+	// Everything else stays editable.
+	resp = c.do(http.MethodPut, path, map[string]any{"name": "ZTest Kind Used Renamed", "kind": "normal", "sortOrder": 901})
+	wantStatus(t, c, resp, "rename a pot with history", http.StatusNoContent, "")
+}

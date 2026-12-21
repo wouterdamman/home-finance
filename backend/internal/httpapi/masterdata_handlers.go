@@ -716,6 +716,29 @@ func (s *Server) handleUpdatePot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The kind decides what the pot's rows mean: a carryover pot is the buffer
+	// a close pays into and takes back out of, a normal pot is savings. Once
+	// the pot has history or is a destination, switching would reinterpret it.
+	var kindChangeInUse bool
+	if err := s.pool.QueryRow(r.Context(), `
+		SELECT p.kind <> $2 AND (
+			EXISTS(SELECT 1 FROM pot_ledger WHERE pot_id = p.id)
+			OR EXISTS(SELECT 1 FROM pot_splits WHERE pot_id = p.id)
+			OR EXISTS(SELECT 1 FROM transactions WHERE dest_pot_id = p.id)
+			OR EXISTS(SELECT 1 FROM categories WHERE savings_pot_id = p.id)
+			OR EXISTS(SELECT 1 FROM category_description_presets WHERE target_pot_id = p.id))
+		FROM pots p WHERE p.id=$1`, id, body.Kind).Scan(&kindChangeInUse); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			Error(w, http.StatusNotFound, "not_found", "pot not found")
+			return
+		}
+		dbError(w, "updatePot.kind", err)
+		return
+	}
+	if kindChangeInUse {
+		Error(w, http.StatusConflict, "in_use", "the kind of a pot that is already in use cannot be changed")
+		return
+	}
 	tag, err := s.pool.Exec(r.Context(), `UPDATE pots SET name=$2,kind=$3,sort_order=$4,target_cents=$5,target_date=$6 WHERE id=$1`, id, name, body.Kind, body.SortOrder, body.TargetCents, body.TargetDate)
 	if err != nil {
 		mapDBError(w, "updatePot", err)
