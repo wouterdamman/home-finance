@@ -454,16 +454,10 @@ func DetectAndParse(path string) ([]SheetData, []string, error) {
 	}
 	defer f.Close()
 
-	sheetList := f.GetSheetList()
-	for _, s := range sheetList {
-		if sheetRe.MatchString(s) {
-			return parseLegacyWorkbook(f)
-		}
-	}
-	for _, s := range sheetList {
+	for _, s := range f.GetSheetList() {
 		if exportSheetRe.MatchString(s) {
 			return parseExportWorkbook(f)
 		}
 	}
-	return nil, nil, errors.New("unrecognized workbook format: no legacy or export sheet names found")
+	return nil, nil, errors.New("unrecognized workbook: no sheet named like this app's export (YYYY-MM)")
 }

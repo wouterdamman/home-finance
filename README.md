@@ -69,7 +69,7 @@ actually runs its money: one joint account, a budget per month, and savings that
 
 - A separate mobile layout below tablet width (bottom tabs, list rows, bottom sheets), installable as a PWA
 - Kids' savings, keeping the household's money and the kid's own money apart
-- Excel export and import in English or Dutch, including a migration path from a legacy workbook
+- Excel export and import in English or Dutch
 - Admin and user roles, a full audit log, and step-up re-authentication before destructive actions
 - A read-only token API for Home Assistant and other integrations
 

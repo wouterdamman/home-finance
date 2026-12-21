@@ -34,10 +34,12 @@ func TestReimportRefusesMonthWithLinkedTransaction(t *testing.T) {
 		pool.Exec(ctx, `DELETE FROM pots WHERE id=$1`, potID)
 	})
 
+	// The line sums its transactions, as the export's Type column would say.
+	tracked := true
 	sheets := []SheetData{
 		{
 			Year: year, Month: 3, Kind: "Overview",
-			Lines: []BudgetLineRow{{Label: categoryLabel, AmountCents: 120000}},
+			Lines: []BudgetLineRow{{Label: categoryLabel, AmountCents: 120000, TracksTransactions: &tracked}},
 		},
 		{
 			Year: year, Month: 3, Kind: "Details",

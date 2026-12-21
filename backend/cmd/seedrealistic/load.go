@@ -22,7 +22,7 @@ var appTables = []string{
 	"income_entries", "income_transactions", "budget_lines", "transactions",
 	"pot_splits", "pot_ledger", "pots",
 	"kids", "kid_savings_ledger",
-	"categories", "category_aliases", "category_description_presets",
+	"categories", "category_description_presets",
 	"income_sources", "income_source_description_presets",
 	"trends_dashboards",
 }
