@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { ActionIcon, Badge, Button, Card, Group, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
+import { ActionIcon, Badge, Button, Card, Group, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { IconBuildingBank, IconCheck, IconPencil, IconPigMoney, IconPlus, IconTrash, IconX } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
-import { useCategories, useKids, usePots, useUpdateSavingsSettings } from '../../api/hooks/useSettings'
+import { useCategories, useKids, usePots } from '../../api/hooks/useSettings'
 import {
   useCategoryDescriptionPresets, useCreateCategoryDescriptionPreset,
   useDeleteCategoryDescriptionPreset, useUpdateCategoryDescriptionPreset,
@@ -12,30 +12,19 @@ import { getErrorMessage } from '../../api/client'
 import { ListSkeleton, LoadErrorAlert } from './common'
 
 // Settings › Savings: everything about the month page's "savings deposits"
-// section in one place. Pick the savings category (pots and kids) and the
-// external-savings category, and manage the external institutions, which are
-// that category's description presets.
+// section in one place: where deposits can go, and the external institutions,
+// which are the (hidden, system) external-savings category's description
+// presets.
 export default function SavingsTab() {
   const { t } = useTranslation()
   const { data: categories, isLoading, isError, refetch } = useCategories()
   const { data: pots } = usePots()
   const { data: kids } = useKids()
-  const save = useUpdateSavingsSettings()
 
   if (isLoading) return <ListSkeleton />
   if (isError || !categories) return <LoadErrorAlert onRetry={() => refetch()} />
 
-  const savingsId = categories.find(c => c.isSavingsDeposit)?.id ?? null
   const externalId = categories.find(c => c.isExternalSavings)?.id ?? null
-  // Only itemized top-level categories can hold deposits.
-  const choices = categories.filter(c => c.isItemized && !c.parentId && !c.archivedAt)
-  const options = (other: number | null) =>
-    choices.filter(c => c.id !== other).map(c => ({ value: String(c.id), label: c.name }))
-
-  const set = (body: { savingsCategoryId: number | null; externalSavingsCategoryId: number | null }) =>
-    save.mutate(body, {
-      onError: e => notifications.show({ color: 'red', message: getErrorMessage(e, t('common.error')) }),
-    })
 
   const activePots = (pots ?? []).filter(p => !p.archivedAt)
   const activeKids = (kids ?? []).filter(k => !k.archivedAt)
@@ -53,16 +42,6 @@ export default function SavingsTab() {
                 <Text size="sm" c="dimmed">{t('savingsSettings.potsSubtitle')}</Text>
               </div>
             </Group>
-            <Select
-              label={t('settings.savingsCategory')}
-              description={t('savingsSettings.savingsCategoryHint')}
-              placeholder={t('savingsSettings.none')}
-              data={options(externalId)}
-              value={savingsId ? String(savingsId) : null}
-              onChange={v => set({ savingsCategoryId: v ? Number(v) : null, externalSavingsCategoryId: externalId })}
-              clearable
-              disabled={save.isPending}
-            />
             <Stack gap={6}>
               <Text size="sm" fw={500}>{t('savingsSettings.destinations')}</Text>
               <Text size="xs" c="dimmed" tt="uppercase">{t('settings.pots')}</Text>
@@ -89,18 +68,7 @@ export default function SavingsTab() {
                 <Text size="sm" c="dimmed">{t('savingsSettings.externalSubtitle')}</Text>
               </div>
             </Group>
-            <Select
-              label={t('savingsSettings.externalCategory')}
-              placeholder={t('savingsSettings.none')}
-              data={options(savingsId)}
-              value={externalId ? String(externalId) : null}
-              onChange={v => set({ savingsCategoryId: savingsId, externalSavingsCategoryId: v ? Number(v) : null })}
-              clearable
-              disabled={save.isPending}
-            />
-            {externalId
-              ? <Institutions categoryId={externalId} />
-              : <Text size="sm" c="dimmed">{t('savingsSettings.pickExternalFirst')}</Text>}
+            {externalId && <Institutions categoryId={externalId} />}
           </Stack>
         </Card>
       </SimpleGrid>

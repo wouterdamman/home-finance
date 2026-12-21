@@ -359,3 +359,70 @@ func TestSavingsDepositExternal(t *testing.T) {
 		t.Fatalf("expense/deposits = %d/%d, want 5000/5000", ov.ExpenseTotalCents, ov.DepositsTotalCents)
 	}
 }
+
+// The savings categories are hidden system categories, so the savings section
+// must list every row in them, also one without a destination (booked before
+// the section existed), and trends must report them as one savings bucket.
+func TestSavingsDepositListsLegacyRowsAndTrendsBucket(t *testing.T) {
+	srv, pool := newIntegrationServer(t)
+	c := newAPIClient(t, srv)
+	sdKeepSavingsCategory(t, pool)
+	potID := createTestPot(t, pool, "ZTest Legacy Pot 2052", "normal", 9053)
+	wipeTestYear(t, pool, 2052)
+
+	p := createTestPeriod(t, c, 2052, 11)
+	resp := sdPost(c, p, map[string]any{"potId": potID, "amountCents": 4000, "description": "Pot", "entryDate": "2052-11-03"})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("pot deposit: want 201, got %d", resp.StatusCode)
+	}
+	var created struct {
+		CategoryID int64 `json:"categoryId"`
+	}
+	c.decode(resp, &created)
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO transactions (period_id, category_id, amount_cents, description, tx_date, status) VALUES ($1,$2,1500,'Old style','2052-11-04','paid')`,
+		p, created.CategoryID); err != nil {
+		t.Fatalf("insert legacy row: %v", err)
+	}
+
+	ov := sdOverviewOf(t, c, p)
+	if ov.DepositsTotalCents != 5500 || len(ov.SavingsDeposits) != 2 {
+		t.Fatalf("deposits = %d / %+v, want 5500 over 2 rows", ov.DepositsTotalCents, ov.SavingsDeposits)
+	}
+	if d := ov.SavingsDeposits[1]; d.Kind != "other" || d.PotID != nil || d.KidID != nil {
+		t.Fatalf("legacy row = %+v, want kind other without destination", d)
+	}
+
+	resp = c.do(http.MethodGet, "/api/trends/category-totals", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("trends/category-totals: want 200, got %d", resp.StatusCode)
+	}
+	var totals struct {
+		Categories []struct {
+			ID int64 `json:"id"`
+		} `json:"categories"`
+		Entries []struct {
+			Year   int              `json:"year"`
+			Month  int              `json:"month"`
+			Values map[string]int64 `json:"values"`
+		} `json:"entries"`
+	}
+	c.decode(resp, &totals)
+	for _, cat := range totals.Categories {
+		if cat.ID == created.CategoryID {
+			t.Fatalf("savings category %d reported on its own; want it under the savings bucket", cat.ID)
+		}
+	}
+	found := false
+	for _, e := range totals.Entries {
+		if e.Year == 2052 && e.Month == 11 {
+			found = true
+			if got := e.Values["-1"]; got != 5500 {
+				t.Fatalf("savings bucket for 2052-11 = %d, want 5500", got)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("category-totals missing 2052-11")
+	}
+}

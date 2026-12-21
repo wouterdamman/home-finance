@@ -8,7 +8,7 @@ import type { CategoryTotalsCategory, TrendsIncomeSourcesSource, TrendsPotBalanc
 import { useIncomeSources } from '../../api/hooks/useSettings'
 import SizeGridPicker from './SizeGridPicker'
 import { incomeSourceLabel } from '../../lib/incomeSourceLabel'
-import { categoryLabel } from '../../lib/categoryLabel'
+import { categoryLabel, SAVINGS_CATEGORY_ID } from '../../lib/categoryLabel'
 import { monthNames as getMonthNames } from '../../lib/monthNames'
 
 type BaseType = WidgetConfig['type']
@@ -113,6 +113,8 @@ export default function WidgetModal({ opened, onClose, onSubmit, categories, inc
   // 'all' sentinel rather than '' — Mantine Select needs a non-empty value
   // for every option, and categoryId: null ("all categories") has to round-trip.
   const ALL_CATEGORIES_VALUE = 'all'
+  // The savings bucket is not one category, so it has no descriptions to rank.
+  const descriptionCategories = categories.filter((c) => c.id !== SAVINGS_CATEGORY_ID)
   const [topDescriptionsCategory, setTopDescriptionsCategory] = useState<string>(
     initial?.type === 'topDescriptions' ? (initial.categoryId == null ? ALL_CATEGORIES_VALUE : String(initial.categoryId)) : ALL_CATEGORIES_VALUE,
   )
@@ -496,7 +498,7 @@ export default function WidgetModal({ opened, onClose, onSubmit, categories, inc
               label={t('trends.topDescriptionsCategoryLabel')}
               data={[
                 { value: ALL_CATEGORIES_VALUE, label: t('trends.allCategories') },
-                ...categories.map((c) => ({ value: String(c.id), label: categoryLabel(c, t) })),
+                ...descriptionCategories.map((c) => ({ value: String(c.id), label: categoryLabel(c, t) })),
               ]}
               value={topDescriptionsCategory}
               onChange={(v) => v && setTopDescriptionsCategory(v)}
@@ -506,7 +508,7 @@ export default function WidgetModal({ opened, onClose, onSubmit, categories, inc
               <MultiSelect
                 label={t('trends.topDescriptionsExcludeLabel')}
                 description={t('trends.topDescriptionsExcludeHint')}
-                data={categories.map((c) => ({ value: String(c.id), label: categoryLabel(c, t) }))}
+                data={descriptionCategories.map((c) => ({ value: String(c.id), label: categoryLabel(c, t) }))}
                 value={topDescriptionsExcluded}
                 onChange={setTopDescriptionsExcluded}
                 searchable

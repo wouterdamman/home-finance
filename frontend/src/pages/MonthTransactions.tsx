@@ -14,7 +14,7 @@ import dayjs from 'dayjs'
 import { useYearSummary, useMonthOverview } from '../api/hooks/usePeriods'
 import { useTransactions, useCreateTransaction, useUpdateTransaction, useDeleteTransaction, useMarkTransactionPaid, useMarkTransactionExpected } from '../api/hooks/useTransactions'
 import { useCategoryDescriptionPresets } from '../api/hooks/useDescriptionSuggestions'
-import { useCategories, usePots, useKids } from '../api/hooks/useSettings'
+import { isSavingsCategory, useCategories, usePots, useKids } from '../api/hooks/useSettings'
 import MoneyText from '../components/MoneyText'
 import SettleForm from '../components/SettleForm'
 import { parseToCents } from '../lib/money'
@@ -56,8 +56,10 @@ export default function MonthTransactions() {
   const isClosed = overview.period.status === 'closed'
   // A label-only tracked line has no category, so it can't key a tab or scope
   // the ?categoryId= query — only reachable via import, never via the UI.
+  // The savings categories are booked in the month page's savings section.
+  const savingsCategoryIds = new Set((categories ?? []).filter(isSavingsCategory).map(c => c.id))
   const itemizedLines = overview.budgetLines.filter(
-    (bl): bl is typeof bl & { categoryId: number } => bl.tracksTransactions && bl.categoryId != null,
+    (bl): bl is typeof bl & { categoryId: number } => bl.tracksTransactions && bl.categoryId != null && !savingsCategoryIds.has(bl.categoryId),
   )
   const defaultCatId = itemizedLines[0]?.categoryId ?? 0
   const categoryParam = searchParams.get('category')

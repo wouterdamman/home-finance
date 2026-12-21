@@ -2679,6 +2679,10 @@ func (s *Server) handleTrendsMonthlyTotals(w http.ResponseWriter, r *http.Reques
 	JSON(w, http.StatusOK, out)
 }
 
+// savingsBucketID is the synthetic category id under which
+// handleTrendsCategoryTotals reports the savings categories' lines together.
+const savingsBucketID int64 = -1
+
 func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -2688,6 +2692,7 @@ func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Reque
 	// handleTrendsIncomeSources' carryover bucket (source_id NULL -> id 0).
 	rows, err := s.pool.Query(ctx, `
 		SELECT p.year, p.month, bl.category_id, c.name,
+		  COALESCE(c.is_savings_deposit OR c.is_external_savings, false),
 		  CASE WHEN bl.tracks_transactions
 		    THEN COALESCE((SELECT SUM(t.amount_cents) FROM transactions t JOIN category_rollup cr ON cr.member_id=t.category_id WHERE t.period_id=bl.period_id AND cr.category_id=bl.category_id),0)
 		    ELSE bl.amount_cents END AS effective_cents
@@ -2717,8 +2722,9 @@ func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Reque
 		var year, month int
 		var catID *int64
 		var name *string
+		var isSavings bool
 		var cents int64
-		if err := rows.Scan(&year, &month, &catID, &name, &cents); err != nil {
+		if err := rows.Scan(&year, &month, &catID, &name, &isSavings, &cents); err != nil {
 			rows.Close()
 			dbError(w, "handleTrendsCategoryTotals scan", err)
 			return
@@ -2731,6 +2737,13 @@ func (s *Server) handleTrendsCategoryTotals(w http.ResponseWriter, r *http.Reque
 		if catID != nil {
 			bucketID = *catID
 			bucketName = *name
+		}
+		// The two savings categories are hidden system categories: their
+		// lines show as one "savings" bucket, synthetic id -1, which the UI
+		// labels itself (lib/categoryLabel.ts).
+		if isSavings {
+			bucketID = savingsBucketID
+			bucketName = "Savings"
 		}
 		if _, ok := cats[bucketID]; !ok {
 			cats[bucketID] = &catInfo{ID: bucketID, Name: bucketName}

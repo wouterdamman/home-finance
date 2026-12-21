@@ -7,7 +7,7 @@ import type { TrendsFilter } from '../../lib/trendsFilter'
 import type { CategoryTotals, TrendsMonthlyTotal } from '../../api/types'
 import { formatCents, formatCentsCompact } from '../../lib/money'
 import { useChartPalette } from '../../contexts/ChartPaletteContext'
-import { UNCATEGORIZED_CATEGORY_ID } from '../../lib/categoryLabel'
+import { categoryLabel, UNCATEGORIZED_CATEGORY_ID } from '../../lib/categoryLabel'
 import ChartLegend from './ChartLegend'
 
 interface Props {
@@ -50,7 +50,7 @@ function CategoryShareWidget({ filter, catData, monthlyTotals }: Props) {
   const categoryTotals = catData.categories
     .filter((cat) => cat.id !== UNCATEGORIZED_CATEGORY_ID)
     .map((cat) => ({
-      name: cat.name,
+      name: categoryLabel(cat, t),
       totalCents: catData.entries
         .filter((e) => e.year === filter.year)
         .reduce((sum, e) => sum + (e.values[String(cat.id)] ?? 0), 0),

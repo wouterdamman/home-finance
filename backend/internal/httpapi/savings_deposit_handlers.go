@@ -227,8 +227,9 @@ func ensureTrackingLine(ctx context.Context, dbTx pgx.Tx, periodID, categoryID i
 
 // savingsDeposit is a deposit row in the savings section: a transaction in the
 // savings-deposit category with a pot (Kind "pot") or kid (Kind "kid")
-// destination, or one in the external-savings category (Kind "external", the
-// institution is its description). ID is the transaction id; Status is
+// destination, one in the external-savings category (Kind "external", the
+// institution is its description), or one in the savings-deposit category
+// without a destination (Kind "other", from before the section existed). ID is the transaction id; Status is
 // expected or paid.
 type savingsDeposit struct {
 	ID          int64   `json:"id"`
@@ -246,14 +247,16 @@ type savingsDeposit struct {
 }
 
 // bookedDeposits lists a period's savings-section deposits, expected and paid,
-// oldest first: transactions in the savings-deposit category that have a
-// destination, and every transaction in the external-savings category.
+// oldest first: every transaction in the savings-deposit and external-savings
+// categories. Those categories are hidden everywhere else, so a row without a
+// destination (booked before the section existed) is listed too, as "other".
 func bookedDeposits(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, periodID int64) ([]savingsDeposit, error) {
 	rows, err := q.Query(ctx, `
 		SELECT t.id,
-		  CASE WHEN c.is_external_savings THEN 'external' WHEN t.dest_pot_id IS NOT NULL THEN 'pot' ELSE 'kid' END,
+		  CASE WHEN c.is_external_savings THEN 'external' WHEN t.dest_pot_id IS NOT NULL THEN 'pot'
+		       WHEN t.dest_kid_id IS NOT NULL THEN 'kid' ELSE 'other' END,
 		  t.dest_pot_id, pt.name, t.dest_kid_id, k.name, t.dest_kid_owner,
 		  t.amount_cents, t.description, t.tx_date, t.status, t.repeats
 		FROM transactions t
@@ -261,8 +264,7 @@ func bookedDeposits(ctx context.Context, q interface {
 		LEFT JOIN pots pt ON pt.id=t.dest_pot_id
 		LEFT JOIN kids k ON k.id=t.dest_kid_id
 		WHERE t.period_id=$1
-		  AND ((c.is_savings_deposit AND (t.dest_pot_id IS NOT NULL OR t.dest_kid_id IS NOT NULL))
-		       OR c.is_external_savings)
+		  AND (c.is_savings_deposit OR c.is_external_savings)
 		ORDER BY t.tx_date, t.id`, periodID)
 	if err != nil {
 		return nil, err
