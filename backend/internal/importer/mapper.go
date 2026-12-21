@@ -957,8 +957,70 @@ func wipe(ctx context.Context, dbTx dbtx, year int, linkSafe, withdrawalSection 
 		return err
 	}
 
+	if err := refuseBrokenCarryover(ctx, dbTx, year); err != nil {
+		return err
+	}
+
 	_, err = dbTx.Exec(ctx, `DELETE FROM periods WHERE year=$1`, year)
 	return err
+}
+
+// refuseBrokenCarryover stops a wipe that would cut the carryover chain
+// between two years. A close puts the carryover share in the carryover pot
+// (allocation, in the closed month) and takes it out again in the next month
+// (carryover_out plus a carryover income entry). The last two rows reference
+// both months and cascade away with either of them, so wiping only one side
+// leaves money stuck in the carryover pot or a closed month short of income.
+// handleDeletePeriod refuses the same thing with carryover_present.
+func refuseBrokenCarryover(ctx context.Context, dbTx dbtx, year int) error {
+	// Into this year: the previous December stays closed with its allocation,
+	// while its carryover in this year's January would be deleted.
+	var srcYear, srcMonth int
+	err := dbTx.QueryRow(ctx, `
+		SELECT sp.year, sp.month
+		FROM income_entries ie
+		JOIN periods p ON p.id = ie.period_id
+		JOIN periods sp ON sp.id = ie.source_period_id
+		WHERE ie.entry_type='carryover' AND p.year=$1 AND sp.year<>$1
+		ORDER BY sp.year, sp.month LIMIT 1`, year).Scan(&srcYear, &srcMonth)
+	if err == nil {
+		return &ValidationError{Month: 1, Message: fmt.Sprintf(
+			"%04d-%02d is closed and carried its surplus into %d; wiping %d would remove that carryover while its allocation stays in the carryover pot. Reopen %04d-%02d first",
+			srcYear, srcMonth, year, year, srcYear, srcMonth)}
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("check carryover into the year: %w", err)
+	}
+
+	// Out of this year: next January loses the carryover it received. That is
+	// fine while that month is still open (this year's December is reimported
+	// open, or closed again by the import), but not once it is closed or locked.
+	var dstYear, dstMonth int
+	var dstStatus string
+	var dstLocked bool
+	err = dbTx.QueryRow(ctx, `
+		SELECT p.year, p.month, p.status, EXISTS(SELECT 1 FROM locked_years ly WHERE ly.year = p.year)
+		FROM income_entries ie
+		JOIN periods p ON p.id = ie.period_id
+		JOIN periods sp ON sp.id = ie.source_period_id
+		WHERE ie.entry_type='carryover' AND sp.year=$1 AND p.year<>$1
+		ORDER BY p.year, p.month LIMIT 1`, year).Scan(&dstYear, &dstMonth, &dstStatus, &dstLocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check carryover out of the year: %w", err)
+	}
+	if dstStatus == "closed" || dstLocked {
+		state := "closed"
+		if dstLocked {
+			state = "in a locked year"
+		}
+		return &ValidationError{Month: 12, Message: fmt.Sprintf(
+			"%04d-%02d is %s and received its carryover from %d; wiping %d would remove that income from it. Reopen %04d-%02d first",
+			dstYear, dstMonth, state, year, year, dstYear, dstMonth)}
+	}
+	return nil
 }
 
 // refuseCascadeIntoLockedYears refuses a delete of periods when the pot and kid
