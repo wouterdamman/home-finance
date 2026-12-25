@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.4.0](https://github.com/wouterdamman/home-finance/compare/v3.3.0...v3.4.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @tabler/icons-react to v3.61.0 ([#343](https://github.com/wouterdamman/home-finance/issues/343)) ([dc1c149](https://github.com/wouterdamman/home-finance/commit/dc1c1499b164abe30b1802a19d15a66bc83645ac))
+* **deps:** update dependency i18next to v27.2.16 ([#341](https://github.com/wouterdamman/home-finance/issues/341)) ([3166188](https://github.com/wouterdamman/home-finance/commit/316618899f53ba4aa270bfeba163e7aff48c8f4e))
+* **deps:** update dependency react-i18next to v18.0.4 ([#339](https://github.com/wouterdamman/home-finance/issues/339)) ([7e9ab29](https://github.com/wouterdamman/home-finance/commit/7e9ab29dbf92c3b2a5109e265bf392a9a511f994))
+* **deps:** update frontend dependencies ([#337](https://github.com/wouterdamman/home-finance/issues/337)) ([bef8f93](https://github.com/wouterdamman/home-finance/commit/bef8f93fc88a06eb067ee0613c07cd8dc1275e77))
+* **deps:** update go dependencies ([#340](https://github.com/wouterdamman/home-finance/issues/340)) ([7eed27b](https://github.com/wouterdamman/home-finance/commit/7eed27b71dd1ba91e9589c2d12b41a4ce65e4543))
+
 ## [3.3.0](https://github.com/wouterdamman/home-finance/compare/v3.2.0...v3.3.0) (2026-12-21)
 
 
