@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/wouterdamman/home-finance
-  tag: 3.3.0 # x-release-please-version
+  tag: 3.4.0 # x-release-please-version
   pullPolicy: IfNotPresent
 
 # Only needed if the image repository above is private. List of Secret
@@ -19,7 +19,7 @@ replicaCount: 1
 web:
   image:
     repository: ghcr.io/wouterdamman/home-finance-web
-    tag: 3.3.0 # x-release-please-version
+    tag: 3.4.0 # x-release-please-version
   replicaCount: 1
   resources:
     requests:
