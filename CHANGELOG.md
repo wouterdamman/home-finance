@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.5.0](https://github.com/wouterdamman/home-finance/compare/v3.4.0...v3.5.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update dependency @tabler/icons-react to v3.63.0 ([#351](https://github.com/wouterdamman/home-finance/issues/351)) ([3652e73](https://github.com/wouterdamman/home-finance/commit/3652e730706442b311a9368f38c23486d0afe500))
+* **deps:** update dependency @tanstack/react-query to v5.109.0 ([#350](https://github.com/wouterdamman/home-finance/issues/350)) ([4e1783b](https://github.com/wouterdamman/home-finance/commit/4e1783beaf1227348c12e2eee32673432364d69f))
+* **deps:** update frontend dependencies ([#344](https://github.com/wouterdamman/home-finance/issues/344)) ([ecc4f7d](https://github.com/wouterdamman/home-finance/commit/ecc4f7d7f473abcc6bebace36e4d6a91e17c1e86))
+* **deps:** update frontend dependencies ([#347](https://github.com/wouterdamman/home-finance/issues/347)) ([fb02fd5](https://github.com/wouterdamman/home-finance/commit/fb02fd5435c691737c4303fdd22d004079eb1373))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.0 ([#348](https://github.com/wouterdamman/home-finance/issues/348)) ([015fed5](https://github.com/wouterdamman/home-finance/commit/015fed5add11697c4a04aaf22f2ece3ac5eedeaa))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.1 ([#349](https://github.com/wouterdamman/home-finance/issues/349)) ([7f00f34](https://github.com/wouterdamman/home-finance/commit/7f00f34122a25f55950b49eb3ec70c549882acaf))
+
 ## [3.4.0](https://github.com/wouterdamman/home-finance/compare/v3.3.0...v3.4.0) (2026-12-25)
 
 
